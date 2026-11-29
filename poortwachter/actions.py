@@ -193,7 +193,8 @@ def save_recording(task_id, data, client_seconds, ext="webm"):
     if t["kind"] != "recording":
         raise ActionError("Not a speaking task.")
     if len(data) < 2000:
-        raise ActionError("The recording is empty.")
+        raise ActionError(f"The recording arrived empty ({len(data)} bytes). Record again; if it keeps happening, open "
+                          "Poortwachter in your browser (http://127.0.0.1:7623) and record there.")
     name = f"{t['day']}_{task_id}_{int(time.time())}.{ext if ext in ('webm', 'ogg', 'm4a', 'wav') else 'webm'}"
     path = config.RECORDING_DIR / name
     with open(path, "wb") as f:

@@ -423,16 +423,84 @@ function panelHonor(t) {
 }
 
 // -- speaking / recording
+/*
+ * Recording: the microphone's sound is captured as plain samples and saved as a WAV file, made here in JavaScript.
+ * The browser's MediaRecorder isn't used: in the app window (WebKitGTK) it depends on GStreamer encoders that many
+ * systems lack, and then it hands over an empty file. WAV needs nothing but the microphone. 16 kHz mono 16-bit:
+ * about 2 MB a minute, which is what speech checking (Whisper) uses anyway.
+ */
+const WAV_RATE = 16000;
+
+function encodeWav(chunks, inRate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const ratio = inRate / WAV_RATE;
+  const outLen = Math.floor(total / ratio);
+  const pcm = new Int16Array(outLen);
+  // Average each run of input samples into one output sample (a simple low-pass while downsampling).
+  let ci = 0, off = 0, acc = 0, cnt = 0, next = ratio, pos = 0, o = 0;
+  while (o < outLen && ci < chunks.length) {
+    const c = chunks[ci];
+    acc += c[off]; cnt += 1; pos += 1; off += 1;
+    if (off >= c.length) { ci += 1; off = 0; }
+    if (pos >= next) {
+      const v = Math.max(-1, Math.min(1, acc / cnt));
+      pcm[o++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      acc = 0; cnt = 0; next += ratio;
+    }
+  }
+  const buf = new ArrayBuffer(44 + o * 2);
+  const dv = new DataView(buf);
+  const str = (at, x) => { for (let i = 0; i < x.length; i++) dv.setUint8(at + i, x.charCodeAt(i)); };
+  str(0, 'RIFF'); dv.setUint32(4, 36 + o * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, WAV_RATE, true); dv.setUint32(28, WAV_RATE * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, 'data'); dv.setUint32(40, o * 2, true);
+  new Int16Array(buf, 44, o).set(pcm.subarray(0, o));
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+/** Start recording. onLevel(0..1) is called with the loudness. Returns { stop() → {blob, seconds, peak} , cancel() }. */
+async function startRecording(onLevel) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('This window can\'t use the microphone. Open Poortwachter in your browser to record.');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch { throw new Error('Microphone access was blocked. Allow it to record (and check a microphone is connected).'); }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  if (ac.state === 'suspended') await ac.resume();
+  const src = ac.createMediaStreamSource(stream);
+  const proc = ac.createScriptProcessor(4096, 1, 1);
+  const chunks = []; let peak = 0; let samples = 0;
+  proc.onaudioprocess = (e) => {
+    const d = e.inputBuffer.getChannelData(0);
+    chunks.push(new Float32Array(d)); samples += d.length;
+    let m = 0; for (let i = 0; i < d.length; i += 4) { const a = Math.abs(d[i]); if (a > m) m = a; }
+    if (m > peak) peak = m;
+    if (onLevel) onLevel(m);
+  };
+  src.connect(proc); proc.connect(ac.destination); // the processor only runs when connected; its output is silence
+  const end = async () => {
+    try { proc.disconnect(); src.disconnect(); } catch { /* */ }
+    stream.getTracks().forEach((tr) => tr.stop());
+    const rate = ac.sampleRate;
+    await ac.close().catch(() => {});
+    return rate;
+  };
+  return {
+    async stop() {
+      const rate = await end();
+      return { blob: encodeWav(chunks, rate), seconds: samples / rate, peak };
+    },
+    cancel: () => { end(); },
+  };
+}
+
+const silentMsg = 'No sound reached Poortwachter: the microphone may be muted or the wrong one is selected (check the input device in your sound settings). The level bar should move while you talk.';
+
 async function panelRecording(t) {
   const p = t.params;
   const need = p.min_seconds || 60;
   const { prompt } = await api(`/api/tasks/${t.id}/prompt`);
-  if (!window.MediaRecorder || !navigator.mediaDevices) {
-    openPanel(`${panelHead(t)}<div class="prompt" lang="nl">${esc(prompt)}</div>
-      <div class="card"><p>This window can't record audio. Open the task in your browser to record it there.</p>
-      <a class="btn" href="${location.origin}/#today" target="_blank" rel="noopener">Open in browser</a></div>`);
-    return;
-  }
   openPanel(`${panelHead(t)}
     <div class="prompt" lang="nl" id="prompt">${esc(prompt)}</div>
     ${p.prompt ? '' : '<button class="small ghost" id="newprompt">↻ Different prompt</button>'}
@@ -449,46 +517,34 @@ async function panelRecording(t) {
     </div>`);
   if ($('#newprompt')) $('#newprompt').onclick = (e) => guard(async () => { const r = await post(`/api/tasks/${t.id}/prompt`); $('#prompt').textContent = r.prompt; }, e.target);
 
-  let stream, rec, chunks = [], startAt = 0, clockIv, raf, ac, blob, dur = 0, mime = '';
-  const pickMime = () => ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-  const stopAll = () => {
-    clearInterval(clockIv); cancelAnimationFrame(raf);
-    if (stream) stream.getTracks().forEach((tr) => tr.stop());
-    if (ac) ac.close().catch(() => {});
-    stream = null; ac = null;
-  };
-  panelCleanup = () => { if (rec && rec.state === 'recording') rec.stop(); stopAll(); };
+  let rec = null, startAt = 0, clockIv, result = null;
+  panelCleanup = () => { clearInterval(clockIv); if (rec) rec.cancel(); };
 
-  $('#rec').onclick = async () => {
-    if (rec && rec.state === 'recording') { rec.stop(); return; }
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { toast('Microphone access was blocked. Allow it in the browser to record.', true); return; }
-    mime = pickMime(); chunks = []; blob = null; $('#save').hidden = true; $('#play').hidden = true; $('#rmsg').textContent = '';
-    rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      dur = (Date.now() - startAt) / 1000; stopAll();
-      blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
-      $('#play').src = URL.createObjectURL(blob); $('#play').hidden = false;
-      $('#rec').textContent = '● Record again'; $('#save').hidden = false;
-      $('#rmsg').textContent = dur < need ? `That's ${Math.round(dur)} s. You need ${need} s. Record again, or save it to keep it anyway.` : 'Listen back if you like, then save.';
-    };
-    rec.start(1000); startAt = Date.now();
+  $('#rec').onclick = () => guard(async () => {
+    if (rec) {
+      clearInterval(clockIv);
+      const r = rec; rec = null;
+      result = await r.stop();
+      $('#lvl').style.width = '0%';
+      $('#play').src = URL.createObjectURL(result.blob); $('#play').hidden = false;
+      $('#rec').textContent = '● Record again';
+      if (result.peak < 0.01) { $('#save').hidden = true; $('#rmsg').innerHTML = `<span class="err">${esc(silentMsg)}</span>`; return; }
+      $('#save').hidden = false;
+      $('#rmsg').textContent = result.seconds < need ? `That's ${Math.round(result.seconds)} s. You need ${need} s. Record again, or save it to keep it anyway.` : 'Listen back if you like, then save.';
+      return;
+    }
+    result = null; $('#save').hidden = true; $('#play').hidden = true; $('#rmsg').textContent = '';
+    rec = await startRecording((m) => { $('#lvl').style.width = Math.min(100, m * 140) + '%'; });
+    startAt = Date.now();
     $('#rec').innerHTML = '<span class="rec-dot"></span> Stop';
     clockIv = setInterval(() => {
-      const s = (Date.now() - startAt) / 1000;
-      $('#rclock').textContent = fmtClock(s);
-      $('#rclock').style.color = s >= need ? 'var(--good)' : '';
+      const sec = (Date.now() - startAt) / 1000;
+      $('#rclock').textContent = fmtClock(sec);
+      $('#rclock').style.color = sec >= need ? 'var(--good)' : '';
     }, 250);
-    ac = new AudioContext(); const an = ac.createAnalyser(); an.fftSize = 512;
-    ac.createMediaStreamSource(stream).connect(an);
-    const buf = new Uint8Array(an.fftSize);
-    const loop = () => { an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); $('#lvl').style.width = Math.min(100, m / 1.1) + '%'; raf = requestAnimationFrame(loop); };
-    loop();
-  };
+  });
   $('#save').onclick = (e) => guard(async () => {
-    const ext = (blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'm4a' : 'webm');
-    const r = await api(`/api/tasks/${t.id}/recording`, { method: 'POST', raw: blob, headers: { 'Content-Type': blob.type, 'X-Seconds': String(dur), 'X-Ext': ext } });
+    const r = await api(`/api/tasks/${t.id}/recording`, { method: 'POST', raw: result.blob, headers: { 'Content-Type': 'audio/wav', 'X-Seconds': String(result.seconds), 'X-Ext': 'wav' } });
     if (r.ok) { toast(r.message); await loadState(); closePanel(); }
     else { $('#rmsg').innerHTML = `<span class="err">${esc(r.message)}</span>`; }
   }, e.target);
@@ -723,24 +779,23 @@ async function panelOefenen(t) {
   }
 
   function wireSpeak(u) {
-    let rec; let chunks = []; let stream;
-    $('#orec').onclick = async () => {
-      if (rec && rec.state === 'recording') { rec.stop(); return; }
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('Microphone access was blocked.', true); return; }
-      const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
-      chunks = []; rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      rec.onstop = () => guard(async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+    let rec = null;
+    $('#orec').onclick = () => guard(async () => {
+      if (rec) {
+        const r0 = rec; rec = null;
+        const out = await r0.stop();
+        if (out.peak < 0.01) { $('#orec').textContent = '● Record your answer'; $('#orecmsg').innerHTML = `<span class="err">${esc(silentMsg)}</span>`; return; }
         $('#orecmsg').textContent = 'Listening to it…';
-        const r = await api(`/api/tasks/${t.id}/oefenen/speak`, { method: 'POST', raw: blob, headers: { 'Content-Type': blob.type, 'X-Ext': blob.type.includes('ogg') ? 'ogg' : 'webm' } });
-        if (r.speech_failed) { $('#orecmsg').innerHTML = `<span class="err">${esc(r.message)}</span> Press “Didn't work” to get a different exercise.`; return; }
+        const r = await api(`/api/tasks/${t.id}/oefenen/speak`, { method: 'POST', raw: out.blob, headers: { 'Content-Type': 'audio/wav', 'X-Ext': 'wav' } });
+        if (r.speech_failed) { $('#orec').textContent = '● Record again'; $('#orecmsg').innerHTML = `<span class="err">${esc(r.message)}</span> Press “Didn't work” to get a different exercise.`; return; }
         lastResult = r.result; unitResult = r.unit_result || null; set(r); render();
-      });
-      rec.start(); $('#orec').textContent = '■ Stop'; $('#orecmsg').textContent = 'Recording…';
-    };
+        return;
+      }
+      rec = await startRecording(null);
+      $('#orec').textContent = '■ Stop'; $('#orecmsg').textContent = 'Recording…';
+    });
   }
+
 
   $('#pg-prev').onclick = () => st.unit && showPage(st.unit, (shownPage || 1) - 1);
   $('#pg-next').onclick = () => st.unit && showPage(st.unit, (shownPage || 1) + 1);

@@ -2,6 +2,12 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.3.0] - 2026-11-29
+
+- **Fix: recordings saved as "empty".** In the app window, the browser's recorder (MediaRecorder) needs GStreamer encoders that many Linux systems don't have, and then it hands over an empty file. Poortwachter now records the microphone itself and saves a WAV file (16 kHz mono, about 2 MB a minute), in the app window and in the browser, for speaking tasks and speaking exercises alike.
+- If no sound reaches Poortwachter at all (muted or wrong microphone), it says so before saving, instead of saving silence.
+- Uploads sent in chunks (without a length) are read correctly; an empty upload says how many bytes arrived.
+
 ## [4.2.1] - 2026-11-27
 
 - Clearer Boekenwurm reading messages: why pages don't count (below your level, a book without a level, or read before Poortwachter was connected), and a reminder to finish or leave the reading session when nothing has synced yet.

@@ -453,3 +453,61 @@ class ClaudeDownTests(OefenBase):
         tid = self.task()
         self.assertIsNone(self.actions.blocked(tid), "exercises checked by the key can still be done")
         self.assertEqual(self.oef.next_question(tid)["unit"]["id"], "h1-o1")
+
+
+class RecordingUploadTests(Base):
+    """Recordings are WAV files made in the page (the app window's MediaRecorder can hand over empty files)."""
+
+    def wav(self, seconds):
+        import io
+        import math
+        import struct
+        import wave
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i / 10))) for i in range(16000 * seconds)))
+        return buf.getvalue()
+
+    def test_a_wav_recording_counts_by_its_length(self):
+        r = self.roster
+        r.ensure_roster(r.today())
+        aid = next(a["id"] for a in r.activities() if a["kind"] == "recording" and a["params"].get("min_seconds") == 120)
+        tid = r.add_task(r.today(), aid, bonus=True)
+        short = self.actions.save_recording(tid, self.wav(5), 999, "wav")
+        self.assertFalse(short["ok"])
+        self.assertEqual(short["seconds"], 5, "the file's own length, not the browser's clock")
+        self.assertTrue(self.actions.save_recording(tid, self.wav(121), 0, "wav")["ok"])
+        with self.assertRaises(self.actions.ActionError) as cm:
+            self.actions.save_recording(r.add_task(r.today(), aid, bonus=True), b"", 120, "wav")
+        self.assertIn("arrived empty (0 bytes)", str(cm.exception))
+
+    def test_chunked_upload_is_read(self):
+        import http.client
+        import threading
+        from http.server import HTTPServer
+        from poortwachter import server
+        r = self.roster
+        r.ensure_roster(r.today())
+        aid = next(a["id"] for a in r.activities() if a["kind"] == "recording" and a["params"].get("min_seconds") == 120)
+        tid = r.add_task(r.today(), aid, bonus=True)
+        srv = HTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            data = self.wav(3)
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
+            c.putrequest("POST", f"/api/tasks/{tid}/recording", skip_host=True)
+            for k, v in (("Host", f"127.0.0.1:{srv.server_port}"), ("X-Poortwachter", "1"),
+                         ("Transfer-Encoding", "chunked"), ("X-Ext", "wav"), ("Content-Type", "audio/wav")):
+                c.putheader(k, v)
+            c.endheaders()
+            for i in range(0, len(data), 7000):
+                part = data[i:i + 7000]
+                c.send(f"{len(part):x}\r\n".encode() + part + b"\r\n")
+            c.send(b"0\r\n\r\n")
+            res = json.loads(c.getresponse().read())
+            self.assertEqual(res["seconds"], 3, res)
+        finally:
+            srv.shutdown()

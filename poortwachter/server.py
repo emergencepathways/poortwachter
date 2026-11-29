@@ -837,6 +837,18 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(400, "Bad JSON.") from None
 
     def body(self, limit):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            # Some browsers stream a file upload in chunks, without a Content-Length.
+            out = bytearray()
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if not size:
+                    self.rfile.readline()
+                    return bytes(out)
+                out += self.rfile.read(size)
+                self.rfile.readline()
+                if len(out) > limit:
+                    raise HTTPError(413, "That file is too large.")
         length = int(self.headers.get("Content-Length") or 0)
         if length > limit:
             raise HTTPError(413, "That file is too large.")
