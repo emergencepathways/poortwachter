@@ -57,14 +57,19 @@ in Poortwachter's database on your computer and never in this repository (`.giti
         {"n": "2", "prompt": "…", "type": "text", "answer": ["a / b"], "lenient": true, "note": "…"},
         {"n": "3", "prompt": "…", "type": "sentence", "answer": []},
         {"n": "4", "prompt": "…", "type": "open", "model": "a possible answer"},
-        {"n": "5", "prompt": "…", "type": "speak", "answer": ["what should be said"]}
+        {"n": "5", "prompt": "…", "type": "speak", "answer": ["what should be said"]},
+        {"n": "6", "prompt": "…", "type": "choice", "options": ["Goed", "Fout"], "answer": ["Fout"],
+         "explain": "Juist: …\nThe rule, shown after answering."}
       ]
     }
   ]
 }
 ```
 
-- `pages` and `read` are **printed** page numbers; `page_offset` is PDF page − printed page.
+- `pages` and `read` are **printed** page numbers; `page_offset` is PDF page − printed page. For books that print
+  pages as "A42" or "C193", give the number in `pages` / `read` and the printed form in `page_labels` /
+  `read_labels` (same order).
+- `explain` is shown after the question is answered (never before).
 - `answer` lists every accepted answer; `"a / b"` inside one entry also means either.
 - `partner` (with a partner or teacher) and `website` exercises are listed but never served alone.
 - Importing a newer bank keeps the progress of exercises whose `id` stays the same.

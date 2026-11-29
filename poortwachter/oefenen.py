@@ -76,6 +76,7 @@ def _clean_question(q, i):
         "model": str(q.get("model") or "")[:2000],
         "note": str(q.get("note") or "")[:500],
         "lenient": bool(q.get("lenient")),  # "sometimes more answers are possible": no match → Claude decides
+        "explain": str(q.get("explain") or "")[:3000],  # the rule behind the answer: shown after answering
     }
 
 
@@ -99,6 +100,9 @@ def _clean_unit(u, pos):
         "title": str(u.get("title") or u["id"])[:200],
         "pages": [int(p) for p in pages][:2],
         "read": [[int(r[0]), int(r[-1])] for r in read if r][:6],
+        # How the book prints those pages ("A42", "C193"), when it isn't just a number. Same order as pages / read.
+        "page_labels": [str(x)[:20] for x in (u.get("page_labels") or [])][:2],
+        "read_labels": [str(x)[:20] for x in (u.get("read_labels") or [])][:6],
         "skill": str(u.get("skill") or "")[:30],
         "mode": mode,
         "instruction": str(u.get("instruction") or "")[:3000],
@@ -180,8 +184,9 @@ def overview(book_id=None):
     out = []
     for u in units(bid):
         s = st.get(u["id"], {})
-        out.append({k: u[k] for k in ("id", "chapter", "chapter_title", "section", "section_title", "title", "pages",
-                                      "read", "mode", "audio", "minutes", "skill")}
+        out.append({k: u.get(k) for k in ("id", "chapter", "chapter_title", "section", "section_title", "title",
+                                          "pages", "read", "page_labels", "read_labels", "mode", "audio", "minutes",
+                                          "skill")}
                    | {"questions": len(u["questions"]), "status": s.get("status") or "open",
                       "correct": s.get("correct"), "total": s.get("total"), "seconds": round(s.get("seconds") or 0),
                       "has_audio": audio_path(bid, u["id"]) is not None, "needs_claude": needs_claude(u)})
@@ -329,8 +334,9 @@ def _public_question(u, qi):
 
 def _public_unit(u, bid):
     b = db.connect().execute("SELECT page_offset FROM textbooks WHERE id = ?", (bid,)).fetchone()
-    return {k: u[k] for k in ("id", "chapter", "chapter_title", "section", "section_title", "title", "pages", "read",
-                              "mode", "skill", "instruction", "example", "words", "context", "audio", "minutes")} | {
+    return {k: u.get(k) for k in ("id", "chapter", "chapter_title", "section", "section_title", "title", "pages", "read",
+                                  "page_labels", "read_labels", "mode", "skill", "instruction", "example", "words",
+                                  "context", "audio", "minutes")} | {
         "has_audio": audio_path(bid, u["id"]) is not None, "page_offset": (b["page_offset"] if b else 0) or 0,
         "textbook_id": bid}
 
@@ -512,6 +518,9 @@ def answer(task_id, given, extra=None):
     if not given.strip() and q["type"] not in ("listen",):
         raise OefenError("Type an answer first (or press Not possible).")
     res = check(q, given)
+    res["n"] = q["n"]
+    if q.get("explain"):
+        res["explain"] = q["explain"]
     if extra:
         res.update({k: v for k, v in extra.items() if k in ("transcript", "recording", "similarity", "speech_failed")})
     prog.setdefault("answers", {})[q["n"]] = given

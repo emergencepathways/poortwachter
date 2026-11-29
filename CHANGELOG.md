@@ -2,6 +2,12 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.4.0] - 2026-11-29
+
+- Exercise banks can carry an **explanation per question** (the rule, and where it is in the book). It's shown right after you answer, right or wrong, and with every mistake in the exercise's results.
+- Books whose pages are printed as **A42, C193** (Home in on Holland) show those labels for the exercise page and the rule pages.
+- After answering, the card says which question the verdict belongs to.
+
 ## [4.3.0] - 2026-11-29
 
 - **Fix: recordings saved as "empty".** In the app window, the browser's recorder (MediaRecorder) needs GStreamer encoders that many Linux systems don't have, and then it hands over an empty file. Poortwachter now records the microphone itself and saves a WAV file (16 kHz mono, about 2 MB a minute), in the app window and in the browser, for speaking tasks and speaking exercises alike.

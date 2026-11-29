@@ -511,3 +511,24 @@ class RecordingUploadTests(Base):
             self.assertEqual(res["seconds"], 3, res)
         finally:
             srv.shutdown()
+
+
+class ExplainLabelTests(OefenBase):
+    def test_rule_shown_after_answering_and_page_labels(self):
+        bank = json.loads(json.dumps(BANK))
+        u = bank["units"][2]
+        u["read_labels"] = ["A42"]
+        u["read"] = [[42, 42]]
+        u["page_labels"] = ["A43"]
+        u["questions"][0]["explain"] = "Regel 4 · Inversie\nRegel: Hfst 5, p. A42"
+        self.oef.import_bank(1, bank)
+        self.oef.set_focus("h1-o3")
+        tid = self.task()
+        st = self.oef.next_question(tid)
+        self.assertEqual(st["unit"]["read_labels"], ["A42"])
+        self.assertNotIn("explain", st["question"], "the rule comes after answering")
+        r = self.oef.answer(tid, "Bram")
+        self.assertFalse(r["result"]["correct"])
+        self.assertEqual(r["result"]["n"], "1")
+        self.assertIn("Inversie", r["result"]["explain"])
+        self.assertEqual(self.oef.overview()["units"][2]["page_labels"], ["A43"])

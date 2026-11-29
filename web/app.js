@@ -587,7 +587,8 @@ async function panelTextbook(t) {
 
 // -- textbook practice (oefenen): one question at a time, checked against the book's key
 const pageSrc = (u, printed) => `/files/textbook/${u.textbook_id}/p/${printed + (u.page_offset || 0)}.png`;
-const pagesLabel = (r) => `p. ${r[0]}${r[1] && r[1] !== r[0] ? '–' + r[1] : ''}`;
+const pagesLabel = (r, label) => (label ? `p. ${label}` : `p. ${r[0]}${r[1] && r[1] !== r[0] ? '–' + r[1] : ''}`);
+const readLinks = (u) => u.read.map((r, i) => [r, (u.read_labels || [])[i]]);
 
 async function panelOefenen(t) {
   let st = await api(`/api/tasks/${t.id}/oefenen`);
@@ -670,7 +671,7 @@ async function panelOefenen(t) {
     <div class="card" style="margin-top:12px">
       <p class="muted" style="margin:0">Hoofdstuk ${u.chapter}${u.chapter_title ? ' · ' + esc(u.chapter_title) : ''} · ${esc(u.section)} ${esc(u.section_title || '')}</p>
       <h2 style="margin:4px 0">${esc(u.title)}</h2>
-      ${u.read.length ? `<p class="small">📖 Rules and text: ${u.read.map((r) => `<a href="#" data-pg="${r[0]}">${pagesLabel(r)}</a>`).join(', ')}</p>` : ''}
+      ${u.read.length ? `<p class="small">📖 Rules and text: ${readLinks(u).map(([r, l]) => `<a href="#" data-pg="${r[0]}">${esc(pagesLabel(r, l))}</a>`).join(', ')}</p>` : ''}
       <p lang="nl"><b>${esc(u.instruction)}</b></p>
       ${u.example ? `<p lang="nl" class="muted">Voorbeeld: ${esc(u.example)}</p>` : ''}
       ${u.words.length ? `<p lang="nl" class="chips">${u.words.map((w) => `<span class="chip">${esc(w)}</span>`).join(' ')}</p>` : ''}
@@ -688,8 +689,9 @@ async function panelOefenen(t) {
     return `<div class="row"><input type="text" id="oans" lang="nl" autocomplete="off" spellcheck="false" style="flex:1"><button id="osend">Check</button></div>`;
   };
 
-  const verdictHtml = (r) => {
-    if (!r) return '';
+  const explainHtml = (r) => (r && r.explain ? `<div class="hint" lang="nl" style="white-space:pre-line;margin-top:6px">${esc(r.explain)}</div>` : '');
+  const verdictHtml = (r) => (r ? `<hr><p class="muted small" style="margin:0">Vraag ${esc(r.n || '')}:</p>` + verdictLine(r) + explainHtml(r) : '');
+  const verdictLine = (r) => {
     const v = r.verdict;
     if (v === 'right') return '<p class="ok">✓ Goed!</p>';
     if (v === 'accent') return `<p class="ok">✓ Goed: <span lang="nl">${esc(r.expected)}</span>. ${esc(r.hint || '')}</p>`;
@@ -710,6 +712,7 @@ async function panelOefenen(t) {
         <div>${r.correct === false ? '✗' : r.correct ? '✓' : '•'} <span lang="nl">${esc(r.given)}</span>${r.transcript ? ' <span class="muted">(heard)</span>' : ''}</div>
         ${r.expected && r.correct !== true ? `<div class="fix" lang="nl">→ ${esc(r.corrected || r.expected)}</div>` : ''}
         ${r.feedback ? `<dl><dd>${esc(r.feedback)}</dd></dl>` : ''}
+        ${r.explain ? `<div class="hint" lang="nl" style="white-space:pre-line">${esc(r.explain)}</div>` : ''}
       </div>`).join('')}
     <button class="big" id="onext" style="margin-top:10px">Next exercise →</button>`;
 
@@ -738,7 +741,7 @@ async function panelOefenen(t) {
     }
     const u = st.unit; const q = st.question;
     if (shownPage === null || !u.pages.includes(shownPage)) showPage(u, u.pages[0]);
-    $('#rules').innerHTML = u.read.map((r) => `<button class="small ghost" data-pg="${r[0]}">📖 ${pagesLabel(r)}</button>`).join(' ');
+    $('#rules').innerHTML = readLinks(u).map(([r, l]) => `<button class="small ghost" data-pg="${r[0]}">📖 ${esc(pagesLabel(r, l))}</button>`).join(' ');
     body.innerHTML = unitHead(u) + (q ? `
       <div class="card" style="margin-top:12px">
         <p class="muted small" style="margin:0">Vraag ${q.index + 1} van ${q.of}</p>
@@ -1249,7 +1252,7 @@ async function oefenenCard() {
           return `<details class="setrow" ${cu.some((u) => u.id === ov.next) ? 'open' : ''}>
             <summary><b>Hoofdstuk ${c}${cu[0].chapter_title ? ' · ' + esc(cu[0].chapter_title) : ''}</b> <small>${done}/${cu.filter((u) => !['partner', 'website'].includes(u.mode)).length} done</small></summary>
             <table class="oef-table">${cu.map((u) => `<tr class="${closed(u) ? 'done' : ''}${u.id === ov.next ? ' next' : ''}">
-              <td>${esc(u.section)}</td><td>${u.mode === 'partner' ? '👥 ' : u.mode === 'website' ? '🌐 ' : ''}${u.audio ? '🎧 ' : ''}${esc(u.title)} <small class="muted">p. ${esc(u.pages.join('–'))}${u.read.length ? ' · rules ' + u.read.map(pagesLabel).join(', ') : ''}</small></td>
+              <td>${esc(u.section)}</td><td>${u.mode === 'partner' ? '👥 ' : u.mode === 'website' ? '🌐 ' : ''}${u.audio ? '🎧 ' : ''}${esc(u.title)} <small class="muted">${u.pages.length ? 'p. ' + esc((u.page_labels && u.page_labels.length ? u.page_labels : u.pages).join('–')) : ''}${u.read.length ? ' · rules ' + esc(readLinks(u).map(([r, l]) => pagesLabel(r, l)).join(', ')) : ''}</small></td>
               <td>${u.needs_claude && ov.claude && !ov.claude.ok && u.status === 'open' ? '<span class="muted" title="Needs Claude; waits until the key works">⏸ needs Claude</span> ' : ''}${esc(STATUS_LABEL[u.status] ?? u.status)}${u.total ? ` <small>${u.correct}/${u.total}</small>` : ''}${u.seconds ? ` <small class="muted">${Math.round(u.seconds / 60)} min</small>` : ''}</td>
               <td class="row" style="justify-content:flex-end">${!['partner', 'website'].includes(u.mode) ? `<button class="small ghost" data-focus="${esc(u.id)}">Focus here</button>` : ''}
                 ${u.status === 'open' || u.status === 'retry' ? `<button class="small ghost" data-unit="${esc(u.id)}" data-st="unsupported">Not possible</button>` : `<button class="small ghost" data-unit="${esc(u.id)}" data-st="open">Put back</button>`}
