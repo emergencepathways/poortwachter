@@ -547,3 +547,79 @@ class BankInSetsImporterTests(OefenBase):
         out = server.api_sets_import(H(), re.match(r"(\d+)", "2"))
         self.assertEqual(out["bank"]["units"], 5)
         self.assertEqual(len(self.oef.units(2)), 5)
+
+
+class OefenenNlTests(Base):
+    """Oefenen.nl has no API: a timer task, with a screenshot of the results as proof (off / optional / required)."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 400
+
+    def task(self):
+        r = self.roster
+        r.ensure_roster(r.today())
+        aid = next(a["id"] for a in r.activities() if a["params"].get("site") == "oefenen.nl")
+        return r.add_task(r.today(), aid, bonus=True)
+
+    def run_timer(self, tid, minutes=20):
+        t = next(t for t in self.roster.tasks_for(self.roster.today()) if t["id"] == tid)
+        self.roster.save_progress(tid, {**t["progress"], "seconds": minutes * 60})
+
+    NOTE = "Ik heb vandaag in de Taalklas geoefend met de woorden over werk en een gesprek bij de dokter."
+
+    def test_the_activity_exists_with_an_optional_screenshot(self):
+        a = next(a for a in self.roster.activities() if a["params"].get("site") == "oefenen.nl")
+        self.assertEqual((a["kind"], a["params"]["minutes"], a["params"]["screenshot"]), ("timer", 20, "optional"))
+        self.assertEqual(self.db.get_setting("oefenen_nl_screenshot"), "optional")
+
+    def test_optional_screenshot_can_be_skipped_or_kept(self):
+        tid = self.task()
+        self.run_timer(tid)
+        self.actions.save_screenshot(tid, self.PNG)
+        self.actions.finish_timer(tid, self.NOTE)
+        t = next(t for t in self.roster.tasks_for(self.roster.today()) if t["id"] == tid)
+        self.assertEqual(t["status"], "done")
+        self.assertTrue((self.config.PROOF_DIR / t["evidence"]["screenshot"]).exists())
+
+    def test_required_screenshot_blocks_finishing_until_added(self):
+        from poortwachter import server
+        server._set_site_param("oefenen.nl", "screenshot", "required")
+        tid = self.task()
+        self.run_timer(tid)
+        with self.assertRaises(self.actions.ActionError) as cm:
+            self.actions.finish_timer(tid, self.NOTE)
+        self.assertIn("screenshot", str(cm.exception))
+        self.actions.save_screenshot(tid, self.PNG)
+        self.actions.finish_timer(tid, self.NOTE)
+
+    def test_only_images_are_kept(self):
+        tid = self.task()
+        for bad in (b"", b"%PDF-1.7" + b"\0" * 400, b"<html>" + b"\0" * 400):
+            with self.assertRaises(self.actions.ActionError):
+                self.actions.save_screenshot(tid, bad)
+        self.assertEqual(self.actions.save_screenshot(tid, b"\xff\xd8\xff\xe0" + b"\0" * 400)["screenshot"][-4:], ".jpg")
+
+    def test_a_timer_without_a_screenshot_rule_refuses_one(self):
+        r = self.roster
+        r.ensure_roster(r.today())
+        aid = next(a["id"] for a in r.activities() if a["name"].startswith("Dutch news"))
+        with self.assertRaises(self.actions.ActionError):
+            self.actions.save_screenshot(r.add_task(r.today(), aid, bonus=True), self.PNG)
+
+    def test_the_setting_changes_the_activity_but_not_todays_task(self):
+        tid = self.task()  # made with "optional"
+        from poortwachter import server
+        server._set_site_param("oefenen.nl", "screenshot", "required")
+        a = next(a for a in self.roster.activities() if a["params"].get("site") == "oefenen.nl")
+        self.assertEqual(a["params"]["screenshot"], "required")
+        self.run_timer(tid)
+        self.actions.finish_timer(tid, self.NOTE)  # today keeps its rule
+
+    def test_added_once_to_an_existing_install(self):
+        c = self.db.connect()
+        c.execute("DELETE FROM activities WHERE params LIKE '%oefenen.nl%'")
+        self.db._migrate(c)
+        self.assertFalse(any(a["params"].get("site") == "oefenen.nl" for a in self.roster.activities()),
+                         "deleting it keeps it deleted")
+        c.execute("DELETE FROM settings WHERE key = 'oefenen_nl_added'")
+        self.db._migrate(c)
+        self.assertEqual(sum(a["params"].get("site") == "oefenen.nl" for a in self.roster.activities()), 1)

@@ -202,6 +202,16 @@ SPEAKING_PROMPTS = [
     "Je bent in een winkel en iets is kapot. Wat zeg je?",
 ]
 
+# Oefenen.nl has no API for learners, so it is a timer task; a screenshot of the results can be asked as proof
+# (setting oefenen_nl_screenshot: off / optional / required).
+OEFENEN_NL = (
+    "Oefenen.nl — 20 minutes", "other", "timer",
+    {"minutes": 20, "note_words": 15, "url": "https://oefenen.nl", "site": "oefenen.nl", "screenshot": "optional",
+     "note_prompt": "Wat heb je op Oefenen.nl geoefend? Welk programma en welk onderwerp? (minimaal 15 woorden)"},
+    22, 0.8, 1,
+    "Practise on Oefenen.nl (Taalklas, Klik & Tik, …) with the timer running, then say what you did. Settings can ask "
+    "for a screenshot of your results as proof.")
+
 DEFAULT_ACTIVITIES = [
     # name, category, kind, params, est_min, weight, in_pool, description
     ("Anki — daily reviews", "flashcards", "anki",
@@ -249,6 +259,7 @@ DEFAULT_ACTIVITIES = [
      {"minutes": 20, "note_words": 20,
       "note_prompt": "Wat heb je gekeken? Noem drie nieuwe woorden."}, 22, 0.6, 1,
      "Watch something Dutch with Dutch subtitles."),
+    OEFENEN_NL,
 ]
 
 
@@ -319,8 +330,9 @@ DEFAULT_SETTINGS = {
     "ramp": {"enabled": False, "step": 5, "after": 7, "max": 120},
     "ramp_state": {"streak": 0, "bonus": 0, "through": None},
     "writing_every_other_day": [],   # activity ids required on alternate days
-    "whisper": True,
-    "offline_days": "pause",         # a day the computer is off all day: "pause" (like a free day) or "missed"                 # check speaking exercises with the local Whisper (if installed)
+    "whisper": True,                 # check speaking exercises with the local Whisper (if installed)
+    "offline_days": "pause",         # a day the computer is off all day: "pause" (like a free day) or "missed"
+    "oefenen_nl_screenshot": "optional",  # Oefenen.nl proof: "off", "optional" or "required" (from the next day)
 }
 
 
@@ -353,10 +365,10 @@ def init():
         _migrate_plan(conn)
         if get_setting("installed_day") is None:
             _mark_install_day(conn)
-        for d in (config.TEXTBOOK_DIR, config.RECORDING_DIR):
+        for d in (config.TEXTBOOK_DIR, config.RECORDING_DIR, config.PROOF_DIR):
             d.mkdir(parents=True, exist_ok=True)
         try:
-            for p in (config.STATE_DIR, config.TEXTBOOK_DIR, config.RECORDING_DIR):
+            for p in (config.STATE_DIR, config.TEXTBOOK_DIR, config.RECORDING_DIR, config.PROOF_DIR):
                 p.chmod(0o700)
             config.DB_PATH.chmod(0o600)
         except OSError:
@@ -427,6 +439,16 @@ def _migrate(conn):
             ("Boekenwurm — diary entry", "writing", "bw_diary", "{}", 15, 0.8, 1,
              "Write a diary entry in Boekenwurm (fine on your phone). Only the fact that you wrote is shared, "
              "never the text.", time.time()))
+    # v4.5: the Oefenen.nl timer, added once (deleting it keeps it deleted).
+    if conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] and \
+            not conn.execute("SELECT 1 FROM settings WHERE key = 'oefenen_nl_added'").fetchone():
+        if not conn.execute("SELECT 1 FROM activities WHERE params LIKE '%\"site\": \"oefenen.nl\"%'").fetchone():
+            name, cat, kind, params, est, weight, pool, desc = OEFENEN_NL
+            conn.execute(
+                "INSERT INTO activities (name, category, kind, params, est_min, weight, in_pool, description,"
+                " created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (name, cat, kind, json.dumps(params), est, weight, pool, desc, time.time()))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('oefenen_nl_added', 'true')")
     for r in conn.execute("SELECT id, params FROM activities WHERE name = 'Dagboek — diary entry' AND kind = 'note'"):
         p = json.loads(r["params"])
         if p.get("prompt") == "Schrijf over je dag (minimaal 60 woorden)." and "prompt_set" not in p:

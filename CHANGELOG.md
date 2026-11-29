@@ -2,6 +2,17 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.5.0] - 2026-11-29
+
+### Added
+- **Oefenen.nl** as an activity: a 20-minute timer with a button that opens the site and a short note on what you
+  practised. Oefenen.nl has no API for learners, so a screenshot of your results can serve as proof.
+- Settings → Study time → **Oefenen.nl: screenshot of your results**: not asked, optional (the default for now) or
+  required before the task counts. Changes apply from the next day; today's task keeps its rule.
+- Any timer activity can now open a website and ask for a screenshot (Library → the activity's settings). Paste a
+  screenshot with Ctrl+V or choose the file; only PNG, JPG, WebP and GIF images up to 15 MB are kept, in
+  Poortwachter's own folder.
+
 ## [4.4.1] - 2026-11-29
 
 - An exercise bank chosen in a book's **Import a sets file** box is now imported as an exercise bank into that book, instead of failing with "No sets found in that file".

@@ -40,6 +40,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   is paused like a free day; setting `offline_days` = "missed" counts it as missed. When the Claude key fails for
   good (400 credit, 401, 403; textbook.claude_call records it), Claude-only exercises wait and a textbook task that
   can't be done may be swapped (actions.replace_blocked) for another activity of about the same length, never fewer.
+  Oefenen.nl (no API) = a timer task; setting `oefenen_nl_screenshot` off / optional (default) / required asks
+  for a screenshot of the results, from the next day on.
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,
   databases or keys (see .gitignore). Tests use invented exercises (tests/test_v4.py).

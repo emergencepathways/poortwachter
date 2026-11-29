@@ -94,18 +94,76 @@ def beat(task_id, running=True):
     return {"seconds": int(secs), "needed": need, "timer_done": secs >= need}
 
 
+SCREENSHOT_MODES = ("off", "optional", "required")
+MAX_SCREENSHOT = 15 * 1024 * 1024
+_IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF87a", "gif"), (b"GIF89a", "gif"))
+
+
+def screenshot_mode(t):
+    mode = (t.get("params") or {}).get("screenshot") or "off"
+    return mode if mode in SCREENSHOT_MODES else "off"
+
+
+def _image_ext(data):
+    for magic, ext in _IMAGE_TYPES:
+        if data.startswith(magic):
+            return ext
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def save_screenshot(task_id, data):
+    """A screenshot that proves a timer task (e.g. the results page on Oefenen.nl). Only real images (checked by
+    their first bytes) are kept; a new one replaces the old one."""
+    t = _today_task(task_id)
+    if t["kind"] != "timer" or screenshot_mode(t) == "off":
+        raise ActionError("This task doesn't take a screenshot.")
+    if t["status"] == "done":
+        raise ActionError("This task is already done.")
+    if len(data) < 200:
+        raise ActionError("The screenshot arrived empty. Try again, or save it as a file and choose that.")
+    if len(data) > MAX_SCREENSHOT:
+        raise ActionError("That image is over 15 MB. Crop it or save it as JPG.")
+    ext = _image_ext(data)
+    if not ext:
+        raise ActionError("That isn't an image Poortwachter can keep (PNG, JPG, WebP or GIF).")
+    config.PROOF_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{t['day']}_{task_id}_{int(time.time())}.{ext}"
+    path = config.PROOF_DIR / name
+    with open(path, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
+    prog = t["progress"]
+    old = prog.get("screenshot")
+    prog["screenshot"] = name
+    roster.save_progress(task_id, prog)
+    if old and old != name:
+        try:
+            (config.PROOF_DIR / os.path.basename(old)).unlink()
+        except OSError:
+            pass
+    return {"ok": True, "screenshot": name}
+
+
 def finish_timer(task_id, note):
     t = _today_task(task_id)
     need = int(t["params"].get("minutes", 0)) * 60
     secs = float(t["progress"].get("seconds", 0))
     if secs < need:
         raise ActionError(f"The timer isn't finished: {int(secs // 60)} of {need // 60} minutes.")
+    shot = t["progress"].get("screenshot")
+    if screenshot_mode(t) == "required" and not shot:
+        raise ActionError("Add a screenshot of your results first (this task asks for one; Settings → Study time).")
     min_words = int(t["params"].get("note_words", 0))
     if min_words:
         ok, msg = dutch.check(note, min_words)
         if not ok:
             raise ActionError(msg)
-    return roster.complete(task_id, {"note": note, "seconds": int(secs)})
+    ev = {"note": note, "seconds": int(secs)}
+    if shot:
+        ev["screenshot"] = shot
+    return roster.complete(task_id, ev)
 
 
 # ---------------------------------------------------------------- notes & honour

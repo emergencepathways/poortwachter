@@ -12,6 +12,7 @@ STATE_DIR = Path(os.environ.get("POORTWACHTER_HOME", "/var/lib/poortwachter"))
 DB_PATH = STATE_DIR / "poortwachter.db"
 TEXTBOOK_DIR = STATE_DIR / "textbooks"
 RECORDING_DIR = STATE_DIR / "recordings"
+PROOF_DIR = STATE_DIR / "proof"  # screenshots that prove a timer task (e.g. Oefenen.nl results)
 CONF_PATH = Path(os.environ.get("POORTWACHTER_CONF", "/etc/poortwachter.conf"))
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"

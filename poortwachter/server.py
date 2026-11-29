@@ -28,7 +28,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "bw_paragraphs_per_page", "speaking_prompts", "min_fill_minutes", "active_textbook",
             "category_caps", "event_minimum_activity", "plan_days_ahead", "bw_site", "languagetool",
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
-            "writing_every_other_day", "offline_days"}
+            "writing_every_other_day", "offline_days", "oefenen_nl_screenshot"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -121,6 +121,7 @@ def settings_view():
         "ical_feeds": db.get_setting("ical_feeds"),
         "ical_rules": db.get_setting("ical_rules"),
         "textbook_minutes": db.get_setting("textbook_minutes"),
+        "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
         "textbook_hardcore": db.get_setting("textbook_hardcore"),
         "ramp": db.get_setting("ramp"),
         "ramp_state": db.get_setting("ramp_state"),
@@ -377,6 +378,11 @@ def api_recording(h, m):
     return actions.save_recording(int(m.group(1)), data, secs, ext)
 
 
+@route("POST", r"/api/tasks/(\d+)/screenshot")
+def api_screenshot(h, m):
+    return actions.save_screenshot(int(m.group(1)), h.body(actions.MAX_SCREENSHOT + 1024))
+
+
 @route("GET", r"/api/tasks/(\d+)/textbook")
 def api_tb_target(h, m):
     return actions.textbook_target(int(m.group(1)))
@@ -547,6 +553,11 @@ def _clean_activity(b):
     params = b.get("params") or {}
     if not isinstance(params, dict):
         raise HTTPError(400, "Bad settings for that activity.")
+    if b["kind"] == "timer":
+        if params.get("screenshot") not in actions.SCREENSHOT_MODES:
+            params["screenshot"] = "off"
+        url = (params.get("url") or "").strip()
+        params["url"] = url if re.match(r"^https?://[^\s\"'<>]+$", url) else ""
     return (name[:120], b["category"], b["kind"], json.dumps(params),
             max(1, min(int(b.get("est_min") or 15), 600)),
             max(0.0, min(float(b.get("weight", 1)), 10.0)),
@@ -629,6 +640,9 @@ def api_settings_save(h, m):
             value = {"enabled": bool((value or {}).get("enabled")), "step": 5, "after": 7, "max": 120}
         if key == "offline_days":
             value = "missed" if value == "missed" else "pause"
+        if key == "oefenen_nl_screenshot":
+            value = value if value in actions.SCREENSHOT_MODES else "optional"
+            _set_site_param("oefenen.nl", "screenshot", value)
         if key == "writing_every_other_day":
             value = [int(i) for i in (value or [])]
         if key == "speaking_prompts":
@@ -643,6 +657,18 @@ def api_settings_save(h, m):
             pass
     db.log("settings", ", ".join(sorted(k for k in b if k in SETTABLE and "key" not in k)))
     return settings_view()
+
+
+def _set_site_param(site, key, value):
+    """Set one parameter on every activity for a website (e.g. the Oefenen.nl screenshot rule). Today's tasks keep
+    the rule they were made with; refresh_future() redraws the days ahead."""
+    conn = db.connect()
+    for r in conn.execute("SELECT id, params FROM activities WHERE kind = 'timer'").fetchall():
+        p = json.loads(r["params"] or "{}")
+        if p.get("site") == site and p.get(key) != value:
+            p[key] = value
+            conn.execute("UPDATE activities SET params = ? WHERE id = ?", (json.dumps(p), r["id"]))
+    refresh_future()
 
 
 @route("POST", r"/api/settings/clear_claude_key")
@@ -994,6 +1020,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "Not found."}, 404)
                 return
             self.send_file(config.RECORDING_DIR / name)
+            return
+        if path.startswith("/files/proof/"):
+            name = os.path.basename(path)
+            if not re.match(r"^[\w.-]+$", name):
+                self.send_json({"error": "Not found."}, 404)
+                return
+            self.send_file(config.PROOF_DIR / name)
             return
         if path in ("/", "/index.html"):
             path = "/index.html"

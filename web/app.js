@@ -71,7 +71,7 @@ function kindSummary(t) {
     }
     case 'bw_cards': return `${p.cards} Boekenwurm cards`;
     case 'bw_diary': return 'Diary entry in Boekenwurm';
-    case 'timer': return `${p.minutes} min timer${p.note_words ? ` + ${p.note_words}-word note` : ''}`;
+    case 'timer': return `${p.minutes} min timer${p.note_words ? ` + ${p.note_words}-word note` : ''}${p.screenshot === 'required' ? ' + screenshot' : p.screenshot === 'optional' ? ' (screenshot optional)' : ''}`;
     case 'note': return `${p.min_words}+ words in Dutch${p.prompt_set === 'diary' ? ' · diary prompt' : ''}`;
     case 'recording': { const s = p.min_seconds || 60; return `Record ${s < 60 ? s + ' s' : Math.round(s / 60 * 10) / 10 + ' min'}`; }
     case 'textbook': return 'Oefenen: one question at a time';
@@ -264,6 +264,7 @@ function openDone(t) {
   if (ev.checked) body += `<p class="ok">✓ ${esc(ev.checked)}</p>`;
   if (ev.recording) body += `<h3>Your recording</h3><p class="muted">${esc(ev.prompt || '')}</p><audio controls src="/files/recording/${esc(ev.recording)}" style="width:100%"></audio>`;
   if (ev.score) body += `<p class="ok">✓ ${esc(ev.label)}: ${ev.score.correct}/${ev.score.total} correct</p><p><a href="#history">See the full feedback in History</a></p>`;
+  if (ev.screenshot) body += `<h3>Your screenshot</h3><img src="/files/proof/${esc(ev.screenshot)}" alt="Your screenshot" style="max-width:100%;border-radius:8px">`;
   if (ev.link) body += `<p>Lesson: <a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.link)}</a></p>`;
   openPanel(`${panelHead(t)}<p class="ok" style="font-size:1.1rem">✓ Done${t.completed_at ? ' at ' + new Date(t.completed_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}</p>${body}`);
 }
@@ -303,7 +304,10 @@ function panelTimer(t) {
   const need = p.minutes * 60;
   let secs = (t.progress || {}).seconds || 0;
   let running = false; let lastTick = 0; let beatIv = null; let tickIv = null;
-  openPanel(`${panelHead(t)}
+  const shotMode = ['optional', 'required'].includes(p.screenshot) ? p.screenshot : 'off';
+  let shot = (t.progress || {}).screenshot || '';
+  const site = p.url ? `<p><a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">Open ${esc(p.site || p.url.replace(/^https?:\/\//, ''))} ↗</a> <span class="muted">The timer keeps running while you work there, as long as this panel stays open.</span></p>` : '';
+  openPanel(`${panelHead(t)}${site}
     <div class="card">
       <div class="clock" id="clock">${fmtClock(Math.max(need - secs, 0))}</div>
       <div class="bar"><span id="tbar" style="width:${Math.min(100, secs / need * 100)}%"></span></div>
@@ -315,7 +319,33 @@ function panelTimer(t) {
         <textarea id="note" lang="nl" spellcheck="true" placeholder="Schrijf in het Nederlands…"></textarea>
         <div class="wordcount" id="wc">0 / ${p.note_words} woorden</div>${grammarBox('#note')}` : '<p>Time\'s up. Nice work!</p>'}
       <button class="big warm" id="finish" style="margin-top:10px">Finish task</button>
-    </div>`);
+    </div>
+    ${shotMode !== 'off' ? `<div class="card">
+      <h3>Screenshot of your results ${shotMode === 'required' ? '<span class="chip">required</span>' : '<span class="chip">optional</span>'}</h3>
+      <p class="hint">Take a screenshot of your results or progress page (Print Screen), then paste it here with Ctrl+V, or choose the file.</p>
+      <div class="row"><input type="file" id="shot-file" accept="image/png,image/jpeg,image/webp,image/gif"></div>
+      <div id="shot-view" style="margin-top:8px"></div>
+    </div>` : ''}`);
+  const drawShot = () => {
+    if (!$('#shot-view')) return;
+    $('#shot-view').innerHTML = shot ? `<p class="ok">✓ Screenshot saved</p><img src="/files/proof/${esc(shot)}" alt="Your screenshot" style="max-width:100%;border-radius:8px;border:1px solid var(--line, #ddd)">` : (shotMode === 'required' ? '<p class="muted">No screenshot yet: you can finish once it is added.</p>' : '');
+  };
+  const sendShot = async (blob) => {
+    if (!blob) return;
+    try {
+      const r = await api(`/api/tasks/${t.id}/screenshot`, { method: 'POST', raw: blob, headers: { 'Content-Type': blob.type || 'application/octet-stream' } });
+      shot = r.screenshot; drawShot(); toast('Screenshot saved.');
+    } catch (e) { toast(e.message, true); }
+  };
+  const onPaste = (e) => {
+    const item = [...((e.clipboardData && e.clipboardData.items) || [])].find((i) => i.type.startsWith('image/'));
+    if (item) { e.preventDefault(); sendShot(item.getAsFile()); }
+  };
+  if (shotMode !== 'off') {
+    drawShot();
+    $('#shot-file').onchange = (e) => sendShot(e.target.files[0]);
+    document.addEventListener('paste', onPaste);
+  }
   const draw = () => {
     $('#clock').textContent = fmtClock(Math.max(need - secs, 0));
     $('#tbar').style.width = Math.min(100, (secs / need) * 100) + '%';
@@ -340,11 +370,15 @@ function panelTimer(t) {
   if ($('#note')) $('#note').oninput = (e) => { $('#wc').textContent = `${wordCount(e.target.value)} / ${p.note_words} woorden`; };
   wireGrammar();
   $('#finish').onclick = (e) => guard(async () => {
+    if (shotMode === 'required' && !shot) throw new Error('Add a screenshot of your results first.');
     if (running) await stop();
     await post(`/api/tasks/${t.id}/finish_timer`, { note: $('#note') ? $('#note').value : '' });
     toast('Goed gedaan!'); await loadState(); closePanel();
   }, e.target);
-  panelCleanup = () => { if (running) { clearInterval(beatIv); clearInterval(tickIv); post(`/api/tasks/${t.id}/beat`, { running: false }).catch(() => {}); } };
+  panelCleanup = () => {
+    document.removeEventListener('paste', onPaste);
+    if (running) { clearInterval(beatIv); clearInterval(tickIv); post(`/api/tasks/${t.id}/beat`, { running: false }).catch(() => {}); }
+  };
   window.onbeforeunload = () => (running ? true : undefined);
 }
 
@@ -1089,7 +1123,7 @@ const KIND_FIELDS = {
   bw_reading: [['pages', 'number', 'Pages (0 = don\'t count pages)'], ['minutes', 'number', 'OR active reading minutes (0 = don\'t count time)'], ['at_level', 'checkbox', 'Only reading at or above my level counts']],
   bw_diary: [],
   bw_cards: [['cards', 'number', 'Cards reviewed today']],
-  timer: [['minutes', 'number', 'Minutes'], ['note_words', 'number', 'Dutch note afterwards: minimum words (0 = none)'], ['note_prompt', 'text', 'Note prompt']],
+  timer: [['minutes', 'number', 'Minutes'], ['note_words', 'number', 'Dutch note afterwards: minimum words (0 = none)'], ['note_prompt', 'text', 'Note prompt'], ['url', 'text', 'Website to open (optional, https://…)'], ['screenshot', 'select:off,optional,required', 'Screenshot as proof']],
   note: [['min_words', 'number', 'Minimum words'], ['prompt_set', 'select:,diary', 'Prompts: empty = the fixed prompt below; diary = one of the 20 diary prompts'], ['prompt', 'text', 'Fixed writing prompt']],
   recording: [['min_seconds', 'number', 'Minimum seconds'], ['prompt', 'text', 'Fixed prompt (empty = random from your prompt list)']],
   textbook: [['textbook_id', 'book', 'Textbook (empty = the active one)']],
@@ -1097,7 +1131,7 @@ const KIND_FIELDS = {
 };
 const KIND_DEFAULTS = {
   anki: { decks: [], reviews: 50, clear_due: false }, bw_reading: { pages: 5, minutes: 20, at_level: true }, bw_cards: { cards: 20 }, bw_diary: {},
-  timer: { minutes: 15, note_words: 20, note_prompt: '' }, note: { min_words: 50, prompt_set: '', prompt: '' }, recording: { min_seconds: 120, prompt: '' },
+  timer: { minutes: 15, note_words: 20, note_prompt: '', url: '', screenshot: 'off' }, note: { min_words: 50, prompt_set: '', prompt: '' }, recording: { min_seconds: 120, prompt: '' },
   textbook: { mode: 'queue' }, honor: { note_words: 10, label: '', link: false },
 };
 
@@ -1418,6 +1452,9 @@ async function viewSettings() {
           ${(s.ramp || {}).enabled ? `<p class="hint">Now: +${(s.ramp_state || {}).bonus || 0} min on weekdays · ${(s.ramp_state || {}).streak || 0} weekdays in a row. A missed weekday restarts the count; the minutes you reached stay.</p>` : ''}
           <label for="off-days" style="margin-top:10px">A day the computer stays off</label>
           <select id="off-days"><option value="pause" ${s.offline_days !== 'missed' ? 'selected' : ''}>Pause it, like a free day (nothing earned or lost)</option><option value="missed" ${s.offline_days === 'missed' ? 'selected' : ''}>Count it as missed</option></select>
+          <label for="oefnl-shot" style="margin-top:10px">Oefenen.nl: screenshot of your results</label>
+          <select id="oefnl-shot">${[['off', 'Not asked'], ['optional', 'Optional: can be added'], ['required', 'Required before the task counts']].map(([v, l]) => `<option value="${v}" ${(s.oefenen_nl_screenshot || 'optional') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <p class="hint">Oefenen.nl has no way for Poortwachter to check your work, so this is the proof. Applies from tomorrow; today's task keeps its rule.</p>
           <div class="row" style="margin-top:10px"><button id="st-save">Save</button></div>
           <hr>
           <p class="muted">Recommended plan: every weekday the textbook and Boekenwurm reading; Anki as the daily review, except a set of 30 Boekenwurm flashcards on Wednesday and Saturday; the Boekenwurm diary every other day.</p>
@@ -1524,7 +1561,7 @@ async function viewSettings() {
   $('#a-save').onclick = (e) => guard(async () => { await save({ anki_collection: $('#a-path').value.trim() }); viewSettings(); }, e.target);
   $('#a-test').onclick = (e) => guard(async () => { const d = await api('/api/anki/decks'); $('#a-out').innerHTML = d.length ? 'Decks: ' + d.map(esc).join(' · ') : 'No decks found.'; }, e.target);
   $('#st-save').onclick = (e) => guard(async () => {
-    await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value });
+    await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
   }, e.target);
   $('#plan-rec').onclick = (e) => guard(async () => {
