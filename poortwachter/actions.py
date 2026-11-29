@@ -35,6 +35,17 @@ def check(task_id):
     p = t["params"]
     if t["kind"] == "anki":
         res = verify_anki.check(p, t["day"])
+    elif t["kind"] == "bw_reading" and t.get("round"):
+        # A play-time round: only reading after the round started counts (what's already read today paid for
+        # earlier hours). The baseline is taken when the round appears, or at the first check.
+        since = t["progress"].get("since")
+        if since is None:
+            since = reading_baseline(task_id)
+            if since is None:
+                raise ActionError("Boekenwurm can't be reached right now, so this round's reading can't start yet. "
+                                  "Try again in a minute, or swap it for another activity.")
+            t = _today_task(task_id)
+        res = verify_boekenwurm.check_reading(p, t["day"], since=since)
     elif t["kind"] == "bw_reading":
         res = verify_boekenwurm.check_reading(p, t["day"])
     elif t["kind"] == "bw_cards":
@@ -51,6 +62,24 @@ def check(task_id):
     if res.get("ok"):
         roster.complete(task_id, {"checked": res.get("message")})
     return res
+
+
+def reading_baseline(task_id):
+    """Note how much Boekenwurm reading already counts today, for a reading task in a play-time round. Returns the
+    baseline, or None when Boekenwurm can't be asked (then the first successful check sets it, which can only
+    make the task stricter, never easier)."""
+    t = roster.task(task_id)
+    if not t or t["kind"] != "bw_reading" or not t.get("round"):
+        return None
+    prog = t["progress"]
+    if prog.get("since") is not None:
+        return prog["since"]
+    res = verify_boekenwurm.check_reading(t["params"], t["day"])
+    if "totals" not in res:
+        return None
+    prog["since"] = res["totals"]
+    roster.save_progress(task_id, prog)
+    return prog["since"]
 
 
 def auto_check_all():

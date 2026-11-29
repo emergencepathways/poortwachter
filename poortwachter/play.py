@@ -8,8 +8,9 @@
   next hour, and so on.
 - Extra rounds are for today only: their tasks don't gate the day, don't count for PTO, the streak or history, and
   never carry over. They can be edited on the day (add, remove, swap) as long as the round keeps 90 minutes.
-- Activities checked against a day total (Anki, Boekenwurm) are left out of rounds: work done earlier in the day
-  would count again.
+- Activities checked against a day total (Anki, Boekenwurm cards and diary) are left out of rounds: work done
+  earlier in the day would count again. Boekenwurm reading can be in a round: it counts only the reading after the
+  round appeared (actions.reading_baseline), at most one reading task per round.
 - The emergency key (either form) still opens Steam for the rest of the day. (The owner plans to limit how often it
   works in this mode later.)
 - Switching the mode on or off applies from the next day, so nothing can weaken today.
@@ -25,7 +26,8 @@ STUDY_MIN = 90
 PLAY_SECONDS = 3600
 ALERTS = (30, 15, 5)        # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
-DAY_TOTAL_KINDS = {"anki", "bw_reading", "bw_cards", "bw_diary"}
+DAY_TOTAL_KINDS = {"anki", "bw_cards", "bw_diary"}
+ONE_PER_ROUND = {"bw_reading"}  # counted from a baseline; two in one round would count the same reading twice
 
 
 class PlayError(Exception):
@@ -89,8 +91,20 @@ def _grant(day, rnd):
 
 
 def _pool():
+    from . import verify_boekenwurm
+    bw = verify_boekenwurm.connected()
     return [a for a in (roster._with_minutes(x) for x in roster.activities(enabled_only=True))
-            if a["kind"] not in DAY_TOTAL_KINDS]
+            if a["kind"] not in DAY_TOTAL_KINDS and (bw or a["kind"] != "bw_reading")]
+
+
+def _start_baselines(day, rnd):
+    from . import actions
+    for t in round_tasks(day, rnd):
+        if t["kind"] == "bw_reading" and t["status"] != "done":
+            try:
+                actions.reading_baseline(t["id"])
+            except Exception:  # noqa: BLE001 — the first check takes it instead
+                pass
 
 
 def generate_round(day, rnd, rng=None):
@@ -103,6 +117,10 @@ def generate_round(day, rnd, rng=None):
     while total < STUDY_MIN and pool:
         # Top up (an activity may come twice): the closest fit, else the shortest.
         left = STUDY_MIN - total
+        once = {a["kind"] for a in picked} & ONE_PER_ROUND
+        pool = [a for a in pool if a["kind"] not in once]
+        if not pool:
+            break
         unused = [a for a in pool if a["id"] not in {p["id"] for p in picked}] or pool
         fits = [a for a in unused if a["est_min"] <= left + 10]
         a = rng.choices(fits, weights=[max(f["weight"], 0.1) for f in fits])[0] if fits else \
@@ -124,6 +142,7 @@ def generate_round(day, rnd, rng=None):
                                 "note_prompt": "Wat heb je geoefend? (minimaal 20 woorden)", "screenshot": "off"}})
     for row in rows:
         roster._insert_task(row)
+    _start_baselines(day, rnd)
     db.log("play", f"{day}: round {rnd} drawn ({sum(r['est_min'] for r in rows)} min)")
 
 
@@ -196,19 +215,29 @@ def _activity(activity_id):
     if not a or not a["enabled"]:
         raise PlayError("No such activity.")
     if a["kind"] in DAY_TOTAL_KINDS:
-        raise PlayError("Anki and Boekenwurm count what you did all day, so they can't be part of a round.")
+        raise PlayError("Anki and Boekenwurm cards and diary count what you did all day, so they can't be part of "
+                        "a round.")
     return roster._with_minutes(a)
+
+
+def _once_per_round(day, rnd, a, replacing=None):
+    if a["kind"] in ONE_PER_ROUND and any(
+            t["kind"] == a["kind"] and t["id"] != replacing for t in round_tasks(day, rnd)):
+        raise PlayError("This round already has Boekenwurm reading: one per round (both would count the same pages).")
 
 
 def add(activity_id):
     day = roster.today()
     rnd = _current_study_round(day)
     a = _activity(activity_id)
+    _once_per_round(day, rnd, a)
     pos = db.connect().execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day = ?",
                                (day,)).fetchone()[0]
     row = roster._task_row(day, a, "round", pos)
     row.update(counts=0, round=rnd)
-    return roster._insert_task(row)
+    tid = roster._insert_task(row)
+    _start_baselines(day, rnd)
+    return tid
 
 
 def _round_task(task_id):
@@ -238,13 +267,16 @@ def remove(task_id):
 def swap(task_id, activity_id):
     t = _round_task(task_id)
     a = _activity(activity_id)
+    _once_per_round(t["day"], t["round"], a, replacing=t["id"])
     _need_enough(t["day"], t["round"],
                  _round_minutes(round_tasks(t["day"], t["round"])) - t["est_min"] + a["est_min"])
     db.connect().execute(
         "UPDATE tasks SET activity_id=?, name=?, category=?, kind=?, params=?, est_min=?, progress='{}', mystery=0 "
         "WHERE id=?", (a["id"], a["name"], a["category"], a["kind"], json.dumps(a["params"]), a["est_min"], task_id))
+    _start_baselines(t["day"], t["round"])
 
 
 def choices():
     """Activities that can go into a round."""
-    return [{"id": a["id"], "name": a["name"], "est_min": a["est_min"], "category": a["category"]} for a in _pool()]
+    return [{"id": a["id"], "name": a["name"], "est_min": a["est_min"], "category": a["category"], "kind": a["kind"]}
+            for a in _pool()]

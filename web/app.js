@@ -244,7 +244,7 @@ function roundSection(r, tasks, editable) {
     ${editable ? `<div class="card" style="margin-top:10px"><div class="row">
       <select id="round-act" style="max-width:360px" aria-label="Activity"></select>
       <button class="ghost" id="round-add">+ Add to this round</button></div>
-      <p class="hint">This round is for today only and doesn't carry over. Change it as you like, as long as it keeps at least 90 minutes. Anki and Boekenwurm count your whole day, so they can't be part of a round.</p></div>` : ''}`;
+      <p class="hint">This round is for today only and doesn't carry over. Change it as you like, as long as it keeps at least 90 minutes. Boekenwurm reading counts only what you read after the round appeared (one per round); Anki and Boekenwurm cards and diary count your whole day, so they can't be part of a round.</p></div>` : ''}`;
 }
 
 async function wireRound() {
@@ -327,7 +327,7 @@ function panelCheck(t) {
     anki: `Open Anki and do your reviews${p.deck ? ` in <b>${esc(p.deck)}</b>` : ''}. Target: <b>${p.reviews}</b> reviews since 02:00${p.clear_due ? ', and no due cards left' : ''}. You don't need to close Anki first.`,
     bw_reading: p.metric
       ? `Read in Boekenwurm. Target: <b>${p.target} ${esc(p.metric)}</b> today. Finish or leave the reading session so it syncs, then press Check.`
-      : `Read in Boekenwurm${p.at_level !== false ? ' <b>at or above your level</b>' : ''}: <b>${[p.pages ? p.pages + ' pages' : '', p.minutes ? p.minutes + ' minutes of active reading' : ''].filter(Boolean).join('</b> or <b>')}</b>, whichever comes first. Stuck on a hard page? The minutes still count. Finish or leave the session so it syncs.`,
+      : `Read in Boekenwurm${p.at_level !== false ? ' <b>at or above your level</b>' : ''}: <b>${[p.pages ? p.pages + ' pages' : '', p.minutes ? p.minutes + ' minutes of active reading' : ''].filter(Boolean).join('</b> or <b>')}</b>, whichever comes first${t.round ? ', <b>on top of what you had read when this play round started</b>' : ''}. Stuck on a hard page? The minutes still count. Finish or leave the session so it syncs.`,
     bw_cards: `Review your Boekenwurm flashcards. Target: <b>${p.cards}</b> cards today.`,
     bw_diary: 'Write a diary entry in Boekenwurm (your phone is fine). Poortwachter only learns that you wrote, never what. Or do a Poortwachter diary task instead if you want grammar hints here.',
   }[t.kind];

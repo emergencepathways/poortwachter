@@ -91,7 +91,8 @@ class RoundTests(PlayBase):
         tasks = self.play.round_tasks(self.today, 1)
         self.assertGreaterEqual(sum(t["est_min"] for t in tasks), 90)
         self.assertTrue(all(t["counts"] == 0 for t in tasks), "rounds never gate the day itself")
-        self.assertFalse({t["kind"] for t in tasks} & {"anki", "bw_reading", "bw_cards", "bw_diary"})
+        self.assertFalse({t["kind"] for t in tasks} & {"anki", "bw_cards", "bw_diary"})
+        self.assertLessEqual(sum(t["kind"] == "bw_reading" for t in tasks), 1)
         self.lock()
         self.assertEqual(len(self.play.round_tasks(self.today, 1)), len(tasks), "drawn once")
         self.finish_round(1)
@@ -200,6 +201,65 @@ class EditTests(PlayBase):
         self.lock()
         with self.assertRaises(self.play.PlayError):
             self.play.add(self.play.choices()[0]["id"])
+
+
+class ReadingRoundTests(PlayBase):
+    """Boekenwurm reading in a round counts only the reading after the round appeared."""
+
+    def setUp(self):
+        super().setUp()
+        self.read = {"pages_at_level": 6, "active_minutes_at_level": 25, "pages": 6, "active_minutes": 25}
+        for target, value in (("_pair_token", lambda: "tok"), ("summary", lambda day: dict(self.read))):
+            p = mock.patch.object(self.bw, target, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.finish_roster()
+        self.lock()
+        self.use_hour()
+        self.lock()
+        self.reading = next(a for a in self.roster.activities() if a["kind"] == "bw_reading")
+
+    def reading_task(self):
+        ts = [t for t in self.play.round_tasks(self.today, 1) if t["kind"] == "bw_reading"]
+        if not ts:
+            self.play.add(self.reading["id"])
+            ts = [t for t in self.play.round_tasks(self.today, 1) if t["kind"] == "bw_reading"]
+        return ts[0]
+
+    def test_morning_reading_doesnt_count_again(self):
+        t = self.reading_task()
+        self.assertEqual(t["progress"]["since"], {"pages": 6, "minutes": 25.0})
+        res = self.actions.check(t["id"])
+        self.assertFalse(res["ok"], "6 pages read this morning paid for the first hour")
+        self.assertIn("0/5 pages", res["message"])
+        self.read.update(pages_at_level=10, pages=10)
+        self.assertFalse(self.actions.check(t["id"])["ok"], "4 more pages isn't 5")
+        self.read.update(pages_at_level=11, pages=11)
+        self.assertTrue(self.actions.check(t["id"])["ok"])
+
+    def test_or_20_more_active_minutes(self):
+        t = self.reading_task()
+        self.read.update(active_minutes_at_level=45)
+        self.assertTrue(self.actions.check(t["id"])["ok"])
+
+    def test_one_reading_task_per_round(self):
+        self.reading_task()
+        with self.assertRaises(self.play.PlayError):
+            self.play.add(self.reading["id"])
+
+    def test_without_boekenwurm_reading_stays_out_of_drawn_rounds(self):
+        with mock.patch.object(self.bw, "_pair_token", lambda: None):
+            self.assertFalse(any(a["kind"] == "bw_reading" for a in self.play.choices()))
+
+    def test_unreachable_at_the_start_takes_the_baseline_at_the_first_check(self):
+        self.db.connect().execute("DELETE FROM tasks WHERE round = 1 AND kind = 'bw_reading'")
+        with mock.patch.object(self.bw, "summary", mock.Mock(side_effect=self.bw.BWError("offline"))):
+            t = self.reading_task()
+        self.assertNotIn("since", t["progress"])
+        self.read.update(pages_at_level=8, pages=8)
+        self.assertFalse(self.actions.check(t["id"])["ok"], "stricter, never easier: counts from now")
+        self.read.update(pages_at_level=13, pages=13)
+        self.assertTrue(self.actions.check(t["id"])["ok"])
 
 
 class WatchdogTests(PlayBase):

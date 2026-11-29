@@ -45,7 +45,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   Play-time mode (play.py, experimental, setting `playtime`, from the next day): the day's roster (or a planned free
   day) earns 1 hour, counted while Steam is open; warnings at 30/15/5 min (5 = urgent: critical notification, alarm,
   window); at 0 Steam is closed at once and a fresh round of ≥ 90 min (tasks.round ≥ 1, counts 0, today only, no
-  Anki/Boekenwurm, editable while it keeps 90 min) earns the next hour. The emergency key still opens the day (she
+  Anki / BW cards / BW diary, editable while it keeps 90 min) earns the next hour. BW reading in a round (max one)
+  counts only reading on top of a baseline taken when the round appears (progress.since). The emergency key still opens the day (she
   may limit its uses in this mode later).
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,

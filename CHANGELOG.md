@@ -2,6 +2,15 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.7.0] - 2026-11-29
+
+### Added
+- **Boekenwurm reading in play-time rounds.** A round can now hold one Boekenwurm reading task. It counts only the
+  reading after the round appeared: Poortwachter notes how much already counts today (pages and active minutes, at
+  your level) and asks for 5 more pages or 20 more minutes on top. Nothing changes in Boekenwurm. If Boekenwurm
+  can't be reached when the round appears, the first check sets the starting point, which can only make the task
+  stricter. Without a Boekenwurm connection, reading isn't drawn into rounds.
+
 ## [4.6.0] - 2026-11-29
 
 ### Added

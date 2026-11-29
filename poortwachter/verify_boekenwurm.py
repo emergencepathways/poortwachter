@@ -398,39 +398,53 @@ def _reading_targets(params):
             "at_level": params.get("at_level", True) is not False}
 
 
-def check_reading(params, day):
+def check_reading(params, day, since=None):
+    """Pages OR active minutes today. since = {"pages", "minutes"} already read earlier (play-time rounds): only
+    reading on top of that counts. The result's "totals" are today's counted numbers, to use as such a baseline."""
     t = _reading_targets(params)
+    since = since or {}
+    base_p, base_m = int(since.get("pages") or 0), float(since.get("minutes") or 0)
+    when = " since this play round started" if since else " today"
     if _pair_token():
         try:
             s = summary(day)
         except BWError as e:
             return {"ok": False, "message": str(e)}
         sfx = "_at_level" if t["at_level"] else ""
-        pages = int(s.get("pages" + sfx) or 0)
-        minutes = float(s.get("active_minutes" + sfx) or 0)
+        total_p = int(s.get("pages" + sfx) or 0)
+        total_m = float(s.get("active_minutes" + sfx) or 0)
+        pages, minutes = max(0, total_p - base_p), max(0.0, total_m - base_m)
         ok = (t["pages"] and pages >= t["pages"]) or (t["minutes"] and minutes >= t["minutes"])
         parts = []
         if t["pages"]:
             parts.append(f"{pages}/{t['pages']} pages")
         if t["minutes"]:
             parts.append(f"{minutes:g}/{t['minutes']} active min")
-        msg = " or ".join(parts) + (" at or above your level" if t["at_level"] else "") + " today"
-        if t["at_level"] and int(s.get("pages") or 0) > pages:
-            msg += (f" ({int(s.get('pages') or 0) - pages} more pages don't count: below your level, or in a book "
-                    "without a level, or read before Poortwachter was connected)")
+        msg = " or ".join(parts) + (" at or above your level" if t["at_level"] else "") + when
+        if t["at_level"] and int(s.get("pages") or 0) > total_p:
+            msg += (f" ({int(s.get('pages') or 0) - total_p} more pages today don't count: below your level, or in a "
+                    "book without a level, or read before Poortwachter was connected)")
         elif not ok and not int(s.get("pages") or 0) and not float(s.get("active_minutes") or 0):
             msg += (". Boekenwurm has no reading for today yet: finish or leave the reading session on your phone "
                     "so it syncs")
-        return {"ok": bool(ok), "value": pages, "target": t["pages"], "message": msg, "summary": s}
+        return {"ok": bool(ok), "value": pages, "target": t["pages"], "message": msg, "summary": s,
+                "totals": {"pages": total_p, "minutes": total_m}}
     # Fallback: the older email sign-in (no active time or levels).
     try:
         stats = reading_today(day)
     except BWError as e:
         return {"ok": False, "message": str(e)}
-    ok = (t["pages"] and stats["pages"] >= t["pages"]) or (t["minutes"] and stats["minutes"] >= t["minutes"])
-    return {"ok": bool(ok), "value": stats["pages"], "target": t["pages"],
-            "message": f"{stats['pages']} pages, {stats['minutes']} min, {stats['paragraphs']} paragraphs today "
-                       "(pair with Boekenwurm for active time and levels)"}
+    pages, minutes = max(0, stats["pages"] - base_p), max(0.0, stats["minutes"] - base_m)
+    ok = (t["pages"] and pages >= t["pages"]) or (t["minutes"] and minutes >= t["minutes"])
+    return {"ok": bool(ok), "value": pages, "target": t["pages"],
+            "message": f"{pages} pages, {minutes:g} min{when} "
+                       "(pair with Boekenwurm for active time and levels)",
+            "totals": {"pages": stats["pages"], "minutes": stats["minutes"]}}
+
+
+def connected():
+    """Paired (or signed in the older way), so reading can be checked."""
+    return bool(_pair_token() or (db.get_setting("bw_session") or {}).get("refresh_token"))
 
 
 def check_cards(params, day):
