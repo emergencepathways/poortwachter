@@ -1357,7 +1357,8 @@ async function viewTextbook() {
     const f = $(`[data-import="${b.dataset.doimport}"]`).files[0];
     if (!f) throw new Error('Choose a sets file first.');
     const r = await post(`/api/textbooks/${b.dataset.doimport}/sets/import`, { data: await f.text(), replace: $(`[data-replace="${b.dataset.doimport}"]`).checked });
-    toast(`${r.added} sets imported${r.over_cap ? ` · ${r.over_cap} over the daily limit` : ''}.`, r.over_cap > 0);
+    if (r.bank) toast(`That's an exercise bank: imported ${r.bank.units} exercises (${r.bank.questions} questions) into this book.`);
+    else toast(`${r.added} sets imported${r.over_cap ? ` · ${r.over_cap} over the daily limit` : ''}.`, r.over_cap > 0);
     viewTextbook();
   }, b)));
   $('#up').onclick = (e) => guard(async () => {

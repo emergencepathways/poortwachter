@@ -2,6 +2,10 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.4.1] - 2026-11-29
+
+- An exercise bank chosen in a book's **Import a sets file** box is now imported as an exercise bank into that book, instead of failing with "No sets found in that file".
+
 ## [4.4.0] - 2026-11-29
 
 - Exercise banks can carry an **explanation per question** (the rule, and where it is in the book). It's shown right after you answer, right or wrong, and with every mistake in the exercise's results.

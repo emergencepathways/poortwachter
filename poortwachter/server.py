@@ -769,7 +769,17 @@ def api_sets_add(h, m):
 @route("POST", r"/api/textbooks/(\d+)/sets/import")
 def api_sets_import(h, m):
     b = h.json()
-    n, over = textbook.import_sets(int(m.group(1)), b.get("data"), bool(b.get("replace")))
+    data = b.get("data")
+    try:
+        parsed = json.loads(data) if isinstance(data, (str, bytes)) else data
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict) and "units" in parsed:
+        # An exercise bank chosen in the sets importer: import it as a bank, into this book.
+        bank = oefenen.import_bank(int(m.group(1)), parsed)
+        roster.refresh_future()
+        return api_books(h, m) | {"bank": bank}
+    n, over = textbook.import_sets(int(m.group(1)), data, bool(b.get("replace")))
     roster.refresh_future()
     out = api_books(h, m)
     out["added"], out["over_cap"] = n, over

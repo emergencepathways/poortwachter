@@ -532,3 +532,18 @@ class ExplainLabelTests(OefenBase):
         self.assertEqual(r["result"]["n"], "1")
         self.assertIn("Inversie", r["result"]["explain"])
         self.assertEqual(self.oef.overview()["units"][2]["page_labels"], ["A43"])
+
+
+class BankInSetsImporterTests(OefenBase):
+    def test_a_bank_in_the_sets_importer_is_imported_as_a_bank_into_that_book(self):
+        from poortwachter import server
+
+        class H:
+            def json(self):
+                return {"data": json.dumps(BANK)}
+        self.db.connect().execute("INSERT INTO textbooks (id, name, file, pages, page_offset, created_at) "
+                                  "VALUES (2, 'Tweede boek', '', 10, 0, 0)")
+        import re
+        out = server.api_sets_import(H(), re.match(r"(\d+)", "2"))
+        self.assertEqual(out["bank"]["units"], 5)
+        self.assertEqual(len(self.oef.units(2)), 5)
