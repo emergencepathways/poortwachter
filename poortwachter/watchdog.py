@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from . import config, db, roster
+from . import config, db, play, roster
 
 # Process names (as in /proc/PID/comm, max 15 chars). Steam's helpers with
 # generic names (reaper, pv-bwrap) are caught by their command line instead,
@@ -107,15 +107,56 @@ def run_as_user(user, args):
         pass
 
 
+def open_window(user):
+    url = f"http://{config.HOST}:{config.PORT}/"
+    run_as_user(user, ["sh", "-c", f"/usr/local/bin/poortwachter-window || xdg-open {url}"])
+
+
 def notify(user, state, open_app=True):
-    left = state["total"] - state["done"]
-    body = (f"{left} study task{'s' if left != 1 else ''} left today (~{state['minutes_left']} min). "
-            "Eerst Nederlands, dan spelen!")
+    p = state.get("play") or {}
+    if p.get("phase") == "study" and p.get("round"):
+        left = p["total"] - p["done"]
+        body = (f"Your hour of play is used up. {left} task{'s' if left != 1 else ''} (~{p['minutes_left']} min) "
+                "earn the next hour. Eerst Nederlands, dan spelen!")
+    else:
+        left = state["total"] - state["done"]
+        body = (f"{left} study task{'s' if left != 1 else ''} left today (~{state['minutes_left']} min). "
+                "Eerst Nederlands, dan spelen!")
     run_as_user(user, ["notify-send", "-a", "Poortwachter", "-i", "dialog-information",
                        "Steam is locked", body])
     if open_app:
-        url = f"http://{config.HOST}:{config.PORT}/"
-        run_as_user(user, ["sh", "-c", f"/usr/local/bin/poortwachter-window || xdg-open {url}"])
+        open_window(user)
+
+
+# Sounds from the freedesktop theme (Linux Mint has it); canberra first, then PulseAudio/PipeWire's paplay.
+def _sound(user, name, times=1):
+    one = (f"canberra-gtk-play -i {name} 2>/dev/null || "
+           f"paplay /usr/share/sounds/freedesktop/stereo/{name}.oga 2>/dev/null")
+    run_as_user(user, ["sh", "-c", f"for i in $(seq {int(times)}); do {one}; done"])
+
+
+def play_alert(user, minutes):
+    """Warnings before the hour of play ends: 30 and 15 minutes are a notice, 5 minutes is urgent (critical
+    notification that stays on screen, an alarm sound three times, and the Poortwachter window comes up)."""
+    if minutes <= 5:
+        run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", "-i", "dialog-warning",
+                           f"⚠ {minutes} minutes of play left!",
+                           "Save your game NOW. Steam closes automatically in 5 minutes."])
+        _sound(user, "alarm-clock-elapsed", 3)
+        open_window(user)
+    else:
+        run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "normal", "-i", "dialog-information",
+                           f"{minutes} minutes of play left",
+                           "Find a good moment to save. Steam closes when the hour is up."])
+        _sound(user, "bell" if minutes <= 15 else "message", 1)
+
+
+def play_over(user):
+    run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", "-i", "dialog-warning",
+                       "Speeltijd voorbij: Steam is closed",
+                       "A new round of 90 minutes of study earns the next hour."])
+    _sound(user, "complete", 1)
+    open_window(user)
 
 
 class Watchdog(threading.Thread):
@@ -126,6 +167,7 @@ class Watchdog(threading.Thread):
         self.stop = threading.Event()
         self.last_notify = 0
         self.last_auto = 0
+        self.last_seen = None  # play-time mode: when Steam was last seen open
 
     def run(self):
         conf = config.read_conf()
@@ -149,12 +191,31 @@ class Watchdog(threading.Thread):
             from . import actions
             actions.auto_check_all()
         state = roster.lock_state()
-        if state["unlocked"]:
+        p = state.get("play") or {}
+        if state["unlocked"] and p.get("phase") != "play":
             return
         pids = steam_pids(uid, conf["extra_process_names"], conf["extra_cmdline_patterns"])
+        now = time.time()
+        if state["unlocked"]:
+            # Play-time mode: count the time Steam is open; warn, then close it when the hour is up.
+            if not pids:
+                self.last_seen = None
+                return
+            gap = now - self.last_seen if self.last_seen else SCAN_EVERY
+            self.last_seen = now
+            res = play.use(state["day"], p["round"], gap)
+            for minutes in res["alerts"]:
+                play_alert(user, minutes)
+            if not res["ended"]:
+                return
+            self.last_seen = None
+            self.last_notify = now  # play_over is the notice for this minute
+            play_over(user)
+            kill(pids, grace=1)
+            db.log("blocked", "play-time hour used up")
+            return
         if not pids:
             return
-        now = time.time()
         if now - self.last_notify > NOTIFY_EVERY:
             self.last_notify = now
             notify(user, state)

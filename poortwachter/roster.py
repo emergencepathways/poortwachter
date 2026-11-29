@@ -176,13 +176,13 @@ def _event_row(day, e, position, counts=1):
 def _insert_task(t):
     cur = db.connect().execute(
         "INSERT INTO tasks (day, activity_id, event_id, time, name, category, kind, params, est_min, source,"
-        " mystery, revealed, status, counts, progress, evidence, carried_from, position)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " mystery, revealed, status, counts, progress, evidence, carried_from, position, round)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (t["day"], t.get("activity_id"), t.get("event_id"), t.get("time", ""), t["name"], t["category"],
          t["kind"], json.dumps(t["params"]), t["est_min"], t["source"], t.get("mystery", 0),
          t.get("revealed", 0), t.get("status", "todo"), t.get("counts", 1),
          json.dumps(t.get("progress", {})), json.dumps(t.get("evidence", {})),
-         t.get("carried_from"), t["position"]))
+         t.get("carried_from"), t["position"], t.get("round", 0)))
     return cur.lastrowid
 
 
@@ -444,12 +444,18 @@ def lock_state(day=None):
         reason = "emergency"
     else:
         reason = "locked"
+    from . import play
+    play_state = play.state(day, reason)
+    unlocked = reason != "locked"
+    if play_state and play_state["phase"] != "bypass":
+        unlocked = play_state["phase"] == "play"  # play-time mode: Steam opens by the hour
     return {
         "day": day,
-        "unlocked": reason != "locked",
+        "unlocked": unlocked,
         "reason": reason,
         "done": done, "total": total, "minutes_left": minutes_left,
         "next_reset": next_reset().isoformat(timespec="minutes"),
+        "play": play_state,
     }
 
 
@@ -509,6 +515,12 @@ def remove_task(task_id):
     t = task(task_id)
     if not t:
         raise EditError("No such task.")
+    if t.get("round"):
+        from . import play
+        try:
+            return play.remove(task_id)
+        except play.PlayError as e:
+            raise EditError(str(e)) from e
     if t["day"] <= today():
         # Bonus tasks may always be removed; they never gate Steam.
         if t["counts"]:

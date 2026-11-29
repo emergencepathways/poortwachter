@@ -16,7 +16,8 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (__version__, actions, config, db, events, grammar, ical, oefenen, pto, roster, speech, textbook,
+from . import (__version__, actions, config, db, events, grammar, ical, oefenen, play, pto, roster, speech,
+               textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
 
@@ -28,7 +29,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "bw_paragraphs_per_page", "speaking_prompts", "min_fill_minutes", "active_textbook",
             "category_caps", "event_minimum_activity", "plan_days_ahead", "bw_site", "languagetool",
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
-            "writing_every_other_day", "offline_days", "oefenen_nl_screenshot"}
+            "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -122,6 +123,7 @@ def settings_view():
         "ical_rules": db.get_setting("ical_rules"),
         "textbook_minutes": db.get_setting("textbook_minutes"),
         "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
+        "playtime": play.view(),
         "textbook_hardcore": db.get_setting("textbook_hardcore"),
         "ramp": db.get_setting("ramp"),
         "ramp_state": db.get_setting("ramp_state"),
@@ -204,6 +206,29 @@ def api_add_mystery(h, m):
     day = m.group(1)
     roster.add_mystery(day, b.get("category") or None)
     return day_view(day)
+
+
+@route("GET", r"/api/play/choices")
+def api_play_choices(h, m):
+    return play.choices()
+
+
+@route("POST", r"/api/play/add")
+def api_play_add(h, m):
+    play.add(int(h.json().get("activity_id") or 0))
+    return day_view(roster.today())
+
+
+@route("POST", r"/api/play/tasks/(\d+)/remove")
+def api_play_remove(h, m):
+    play.remove(int(m.group(1)))
+    return day_view(roster.today())
+
+
+@route("POST", r"/api/play/tasks/(\d+)/swap")
+def api_play_swap(h, m):
+    play.swap(int(m.group(1)), int(h.json().get("activity_id") or 0))
+    return day_view(roster.today())
 
 
 @route("POST", r"/api/tasks/(\d+)/remove")
@@ -640,6 +665,9 @@ def api_settings_save(h, m):
             value = {"enabled": bool((value or {}).get("enabled")), "step": 5, "after": 7, "max": 120}
         if key == "offline_days":
             value = "missed" if value == "missed" else "pause"
+        if key == "playtime":  # from the next day; play.set_mode keeps today's mode
+            play.set_mode(bool((value or {}).get("on")) if isinstance(value, dict) else bool(value))
+            continue
         if key == "oefenen_nl_screenshot":
             value = value if value in actions.SCREENSHOT_MODES else "optional"
             _set_site_param("oefenen.nl", "screenshot", value)
@@ -967,7 +995,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(404, "Not found.")
         except HTTPError as e:
             self.send_json({"error": e.message}, e.status)
-        except (roster.EditError, actions.ActionError, textbook.TextbookError,
+        except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError,
                 verify_boekenwurm.BWError, events.EventError, pto.PTOError, grammar.GrammarError,
                 ical.ICalError, oefenen.OefenError, ValueError) as e:
             self.send_json({"error": str(e)}, 400)

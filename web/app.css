@@ -295,3 +295,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .ok-card { border-left: 4px solid var(--good, #2e7d32); }
 .row.wrap { flex-wrap: wrap; }
 label.btn { cursor: pointer; }
+
+/* play-time mode */
+.lockcard.urgent { border-left-color: #c0392b; background: #fdecea; animation: pw-pulse 1.2s ease-in-out infinite; }
+.lockcard.urgent .title { color: #a5281b; }
+@keyframes pw-pulse { 50% { box-shadow: 0 0 0 6px rgba(192, 57, 43, .25); } }
+@media (prefers-reduced-motion: reduce) { .lockcard.urgent { animation: none; } }
+.roundtask { display: flex; flex-direction: column; gap: 6px; }
+.roundtask .small-actions { gap: 6px; }
+.roundtask .small-actions select { flex: 1; min-width: 0; font-size: .85rem; }

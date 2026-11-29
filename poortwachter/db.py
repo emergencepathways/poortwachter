@@ -52,9 +52,19 @@ CREATE TABLE IF NOT EXISTS tasks (
     evidence     TEXT NOT NULL DEFAULT '{}',
     carried_from INTEGER,
     position     INTEGER NOT NULL DEFAULT 0,
-    completed_at REAL
+    completed_at REAL,
+    round        INTEGER NOT NULL DEFAULT 0      -- play-time mode: 0 = the day's roster, 1+ = an extra round
 );
 CREATE INDEX IF NOT EXISTS tasks_day ON tasks (day);
+CREATE TABLE IF NOT EXISTS play_rounds (   -- play-time mode: one row per hour of play granted on a day
+    day        TEXT NOT NULL,
+    round      INTEGER NOT NULL,           -- 0 = earned by the day's roster, 1+ = by an extra 90-minute round
+    granted_at REAL NOT NULL,
+    used       REAL NOT NULL DEFAULT 0,    -- seconds Steam was open during this hour
+    alerts     TEXT NOT NULL DEFAULT '[]', -- warnings already given (minutes left: 30, 15, 5)
+    ended_at   REAL,
+    PRIMARY KEY (day, round)
+);
 CREATE TABLE IF NOT EXISTS unlocks (
     day    TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
@@ -332,7 +342,9 @@ DEFAULT_SETTINGS = {
     "writing_every_other_day": [],   # activity ids required on alternate days
     "whisper": True,                 # check speaking exercises with the local Whisper (if installed)
     "offline_days": "pause",         # a day the computer is off all day: "pause" (like a free day) or "missed"
-    "oefenen_nl_screenshot": "optional",  # Oefenen.nl proof: "off", "optional" or "required" (from the next day)
+    "oefenen_nl_screenshot": "optional",
+    # Play-time mode (experimental): {"on", "was", "from"}; a change applies from the next day, "was" until then.
+    "playtime": {"on": False, "was": False, "from": ""},  # Oefenen.nl proof: "off", "optional" or "required" (from the next day)
 }
 
 
@@ -410,6 +422,8 @@ def _migrate(conn):
         conn.execute("ALTER TABLE tasks ADD COLUMN event_id INTEGER")
     if "ical_key" not in _columns(conn, "sessions"):
         conn.execute("ALTER TABLE sessions ADD COLUMN ical_key TEXT")
+    if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round
+        conn.execute("ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0")
     if "time" not in _columns(conn, "tasks"):
         conn.execute("ALTER TABLE tasks ADD COLUMN time TEXT NOT NULL DEFAULT ''")
     # v1 kept single exercises; v2 groups them into sets.

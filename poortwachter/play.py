@@ -1,0 +1,250 @@
+"""Play-time mode (experimental; "hardcore"): study earns Steam by the hour instead of for the whole day.
+
+- The day's roster earns the first hour (on a planned free day or the install day that first hour is free).
+- The hour is counted while Steam is open (the watchdog adds the time it sees Steam running; gaps such as a
+  suspended computer count at most MAX_GAP seconds).
+- Warnings at 30, 15 and 5 minutes left; the 5-minute one is the urgent one. When the hour is used up, Steam is
+  closed straight away and a fresh round of at least 90 minutes of study is drawn. Finishing all of it earns the
+  next hour, and so on.
+- Extra rounds are for today only: their tasks don't gate the day, don't count for PTO, the streak or history, and
+  never carry over. They can be edited on the day (add, remove, swap) as long as the round keeps 90 minutes.
+- Activities checked against a day total (Anki, Boekenwurm) are left out of rounds: work done earlier in the day
+  would count again.
+- The emergency key (either form) still opens Steam for the rest of the day. (The owner plans to limit how often it
+  works in this mode later.)
+- Switching the mode on or off applies from the next day, so nothing can weaken today.
+"""
+
+import json
+import random
+import time
+
+from . import db, roster
+
+STUDY_MIN = 90
+PLAY_SECONDS = 3600
+ALERTS = (30, 15, 5)        # minutes left
+MAX_GAP = 10                # seconds counted for one watchdog gap at most
+DAY_TOTAL_KINDS = {"anki", "bw_reading", "bw_cards", "bw_diary"}
+
+
+class PlayError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- the setting
+
+
+def setting():
+    s = db.get_setting("playtime") or {}
+    return {"on": bool(s.get("on")), "was": bool(s.get("was")), "from": s.get("from") or ""}
+
+
+def on(day=None):
+    s = setting()
+    day = day or roster.today()
+    return s["on"] if day >= s["from"] else s["was"]
+
+
+def set_mode(enabled):
+    """Takes effect at the next 02:00 reset; today keeps the mode it started with."""
+    today_mode = on(roster.today())
+    db.set_setting("playtime", {"on": bool(enabled), "was": today_mode, "from": roster.tomorrow()})
+    db.log("settings", f"play-time mode {'on' if enabled else 'off'} from {roster.tomorrow()}")
+    return view()
+
+
+def view():
+    return {"today": on(roster.today()), "tomorrow": on(roster.tomorrow()),
+            "study_min": STUDY_MIN, "play_min": PLAY_SECONDS // 60}
+
+
+# ---------------------------------------------------------------- rounds
+
+
+def _rows(day):
+    return [dict(r) for r in db.connect().execute(
+        "SELECT * FROM play_rounds WHERE day = ? ORDER BY round", (day,))]
+
+
+def round_tasks(day, rnd):
+    return [t for t in roster.tasks_for(day) if t.get("round") == rnd]
+
+
+def _round_minutes(tasks):
+    return sum(t["est_min"] for t in tasks)
+
+
+def _study_done(day, rnd, base_reason):
+    if rnd == 0:
+        return base_reason in ("complete", "free_day", "install_day")
+    tasks = round_tasks(day, rnd)
+    return bool(tasks) and all(t["status"] == "done" for t in tasks) and _round_minutes(tasks) >= STUDY_MIN
+
+
+def _grant(day, rnd):
+    db.connect().execute("INSERT OR IGNORE INTO play_rounds (day, round, granted_at) VALUES (?, ?, ?)",
+                         (day, rnd, time.time()))
+    db.log("play", f"{day}: hour {rnd + 1} of play earned")
+
+
+def _pool():
+    return [a for a in (roster._with_minutes(x) for x in roster.activities(enabled_only=True))
+            if a["kind"] not in DAY_TOTAL_KINDS]
+
+
+def generate_round(day, rnd, rng=None):
+    """Draw a fresh round of at least STUDY_MIN minutes for today."""
+    rng = rng or random.Random()
+    pool = [a for a in _pool() if a["in_pool"] and a["weight"] > 0]
+    picked = [p["activity"] for p in roster._pick_random(
+        STUDY_MIN, pool, [], set(), rng, db.get_setting("min_fill_minutes") or 8, {})]
+    total = sum(a["est_min"] for a in picked)
+    while total < STUDY_MIN and pool:
+        # Top up (an activity may come twice): the closest fit, else the shortest.
+        left = STUDY_MIN - total
+        unused = [a for a in pool if a["id"] not in {p["id"] for p in picked}] or pool
+        fits = [a for a in unused if a["est_min"] <= left + 10]
+        a = rng.choices(fits, weights=[max(f["weight"], 0.1) for f in fits])[0] if fits else \
+            min(unused, key=lambda x: x["est_min"])
+        picked.append(a)
+        total += a["est_min"]
+    pos = db.connect().execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day = ?",
+                               (day,)).fetchone()[0]
+    rows = []
+    for i, a in enumerate(picked):
+        row = roster._task_row(day, a, "round", pos + i)
+        row.update(counts=0, round=rnd)
+        rows.append(row)
+    if total < STUDY_MIN:  # no activities to draw from at all
+        rows.append({"day": day, "activity_id": None, "name": f"Study — {STUDY_MIN - total} minutes",
+                     "category": "other", "kind": "timer", "est_min": STUDY_MIN - total, "source": "round",
+                     "position": pos + len(picked), "counts": 0, "round": rnd,
+                     "params": {"minutes": STUDY_MIN - total, "note_words": 20,
+                                "note_prompt": "Wat heb je geoefend? (minimaal 20 woorden)", "screenshot": "off"}})
+    for row in rows:
+        roster._insert_task(row)
+    db.log("play", f"{day}: round {rnd} drawn ({sum(r['est_min'] for r in rows)} min)")
+
+
+def state(day, base_reason):
+    """Where today stands in play-time mode, or None when the mode is off. Moves on by itself: grants an hour when
+    its study is done and draws the next round when an hour is used up."""
+    if not on(day):
+        return None
+    if base_reason in ("emergency", "emergency_free_day"):
+        return {"phase": "bypass"}
+    rows = _rows(day)
+    cur = rows[-1] if rows else None
+    if cur is None:
+        if not _study_done(day, 0, base_reason):
+            return {"phase": "study", "round": 0}
+        _grant(day, 0)
+        cur = _rows(day)[-1]
+    if cur["used"] < PLAY_SECONDS:
+        return _play_view(cur)
+    nxt = cur["round"] + 1
+    if not round_tasks(day, nxt):
+        generate_round(day, nxt)
+    if _study_done(day, nxt, base_reason):
+        _grant(day, nxt)
+        return _play_view(_rows(day)[-1])
+    tasks = round_tasks(day, nxt)
+    return {"phase": "study", "round": nxt, "done": sum(t["status"] == "done" for t in tasks), "total": len(tasks),
+            "minutes_left": _round_minutes([t for t in tasks if t["status"] != "done"]),
+            "minutes": _round_minutes(tasks), "hours_played": len(rows)}
+
+
+def _play_view(row):
+    left = max(0, PLAY_SECONDS - row["used"])
+    return {"phase": "play", "round": row["round"], "seconds_left": int(left), "used": int(row["used"]),
+            "hour": row["round"] + 1, "urgent": left <= 5 * 60}
+
+
+def use(day, rnd, seconds):
+    """Add time Steam was open to the current hour. Returns the warnings to give now and whether the hour ran out."""
+    conn = db.connect()
+    row = conn.execute("SELECT * FROM play_rounds WHERE day = ? AND round = ?", (day, rnd)).fetchone()
+    if not row or row["used"] >= PLAY_SECONDS:
+        return {"alerts": [], "ended": False, "seconds_left": 0}
+    used = min(PLAY_SECONDS, row["used"] + max(0.0, min(float(seconds), MAX_GAP)))
+    given = json.loads(row["alerts"])
+    left = PLAY_SECONDS - used
+    new = [m for m in ALERTS if m not in given and left <= m * 60 and left > 0]
+    # Only the most urgent of several thresholds crossed at once (e.g. after a long pause) is shown.
+    shown = new[-1:] if new else []
+    ended = used >= PLAY_SECONDS
+    conn.execute("UPDATE play_rounds SET used = ?, alerts = ?, ended_at = ? WHERE day = ? AND round = ?",
+                 (used, json.dumps(given + new), time.time() if ended else None, day, rnd))
+    if ended:
+        db.log("play", f"{day}: hour {rnd + 1} of play used up")
+    return {"alerts": shown, "ended": ended, "seconds_left": int(left)}
+
+
+# ---------------------------------------------------------------- editing the current round
+
+
+def _current_study_round(day):
+    st = roster.lock_state(day).get("play") or {}
+    if st.get("phase") != "study" or not st.get("round"):
+        raise PlayError("Rounds can be edited only while one is waiting to be done.")
+    return st["round"]
+
+
+def _activity(activity_id):
+    a = roster.activity(int(activity_id))
+    if not a or not a["enabled"]:
+        raise PlayError("No such activity.")
+    if a["kind"] in DAY_TOTAL_KINDS:
+        raise PlayError("Anki and Boekenwurm count what you did all day, so they can't be part of a round.")
+    return roster._with_minutes(a)
+
+
+def add(activity_id):
+    day = roster.today()
+    rnd = _current_study_round(day)
+    a = _activity(activity_id)
+    pos = db.connect().execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day = ?",
+                               (day,)).fetchone()[0]
+    row = roster._task_row(day, a, "round", pos)
+    row.update(counts=0, round=rnd)
+    return roster._insert_task(row)
+
+
+def _round_task(task_id):
+    day = roster.today()
+    t = roster.task(task_id)
+    if not t or t["day"] != day or not t.get("round"):
+        raise PlayError("That isn't a task in today's play round.")
+    if t["round"] != _current_study_round(day):
+        raise PlayError("That round is over.")
+    if t["status"] == "done":
+        raise PlayError("Done tasks stay in the round.")
+    return t
+
+
+def _need_enough(day, rnd, minutes_after):
+    if minutes_after < STUDY_MIN:
+        raise PlayError(f"A round needs at least {STUDY_MIN} minutes; this would leave {minutes_after}. "
+                        "Add something first, then remove or swap this one.")
+
+
+def remove(task_id):
+    t = _round_task(task_id)
+    _need_enough(t["day"], t["round"], _round_minutes(round_tasks(t["day"], t["round"])) - t["est_min"])
+    db.connect().execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+
+
+def swap(task_id, activity_id):
+    t = _round_task(task_id)
+    a = _activity(activity_id)
+    _need_enough(t["day"], t["round"],
+                 _round_minutes(round_tasks(t["day"], t["round"])) - t["est_min"] + a["est_min"])
+    db.connect().execute(
+        "UPDATE tasks SET activity_id=?, name=?, category=?, kind=?, params=?, est_min=?, progress='{}', mystery=0 "
+        "WHERE id=?", (a["id"], a["name"], a["category"], a["kind"], json.dumps(a["params"]), a["est_min"], task_id))
+
+
+def choices():
+    """Activities that can go into a round."""
+    return [{"id": a["id"], "name": a["name"], "est_min": a["est_min"], "category": a["category"]} for a in _pool()]

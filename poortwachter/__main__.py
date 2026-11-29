@@ -51,6 +51,16 @@ def status():
     except OSError:
         print("The Poortwachter service isn't running (sudo systemctl status poortwachter).")
         return 1
+    p = s.get("play") or {}
+    if p.get("phase") == "play":
+        print(f"Steam is UNLOCKED: hour {p['hour']} of play, {p['seconds_left'] // 60} min left "
+              "(counted while Steam is open).")
+        return 0
+    if p.get("phase") == "study" and p.get("round"):
+        print(f"Steam is LOCKED: play round {p['round']}, {p['done']}/{p['total']} tasks done, "
+              f"~{p['minutes_left']} min left for the next hour.")
+        print(f"Open the study app: http://{config.HOST}:{config.PORT}/")
+        return 0
     if s["unlocked"]:
         why = {"emergency": "emergency key used", "emergency_free_day": "emergency key (paid with a free day)",
                "free_day": "free day. Geniet ervan!", "install_day": "install day, so the lock starts at 02:00",

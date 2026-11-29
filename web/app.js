@@ -96,14 +96,27 @@ async function loadBooks() { S.books = await api('/api/textbooks'); return S.boo
 function renderLock() {
   const st = S.state; if (!st) return;
   const L = st.lock;
-  const pct = L.total ? Math.round((L.done / L.total) * 100) : 100;
+  const P = L.play || {};
+  let pct = L.total ? Math.round((L.done / L.total) * 100) : 100;
   const reset = L.next_reset.split('T')[1];
   let icon, title, sub;
   const free = { install_day: ['🎁', 'Install day: Steam is open', `Poortwachter starts locking at ${reset} tonight. Have a look around, and plan the coming days in Plan.`],
     free_day: ['🏖️', 'Free day: Steam is open', `Paid with 24 saved hours. Geniet ervan! Back to it after ${reset}.`],
     emergency_free_day: ['🔓', 'Emergency key: paid with a free day', `Your chain is safe. Back to it after ${reset}.`] }[L.reason];
-  if (free) {
+  let extra = '';
+  if (P.phase === 'play') {
+    const m = Math.ceil(P.seconds_left / 60);
+    icon = P.urgent ? '⏰' : '🎮'; title = `Speeltijd: ${m} min left${P.hour > 1 ? ` (hour ${P.hour})` : ''}`;
+    sub = 'Play-time mode: counted while Steam is open. Warnings at 30, 15 and 5 minutes; then Steam closes and 90 minutes of study earn the next hour.';
+    pct = Math.round((P.seconds_left / 3600) * 100);
+    if (P.urgent) extra = 'urgent';
+  } else if (P.phase === 'study' && P.round) {
+    icon = '🔒'; title = `Steam is locked: round ${P.round}, ${P.total - P.done} task${P.total - P.done === 1 ? '' : 's'} to go`;
+    sub = `${P.done} of ${P.total} done · about ${fmtMin(P.minutes_left)} left · finishing the round earns 1 hour of play · today only`;
+    pct = P.total ? Math.round((P.done / P.total) * 100) : 0;
+  } else if (free) {
     [icon, title, sub] = free;
+    if (P.phase === 'study') sub += ' Play-time mode is on: Steam opens by the hour.';
   } else if (L.unlocked && L.reason === 'emergency') {
     icon = '🔓'; title = 'Steam unlocked with the emergency key';
     sub = `${L.done}/${L.total} done. Unfinished tasks carry over (max 2). Resets at ${reset}.`;
@@ -112,10 +125,10 @@ function renderLock() {
     sub = `All ${L.total} tasks done. Veel plezier! Resets at ${reset}.`;
   } else {
     icon = '🔒'; title = `Steam is locked: ${L.total - L.done} task${L.total - L.done === 1 ? '' : 's'} to go`;
-    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left · resets at ${reset}`;
+    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left · resets at ${reset}${P.phase === 'study' ? ' · then 1 hour of play (play-time mode)' : ''}`;
   }
   $('#lockbar').innerHTML = `
-    <div class="lockcard ${L.unlocked ? 'unlocked' : 'locked'}">
+    <div class="lockcard ${L.unlocked ? 'unlocked' : 'locked'} ${extra}">
       <div class="lockicon" aria-hidden="true">${icon}</div>
       <div>
         <div class="title">${esc(title)}</div>
@@ -163,7 +176,8 @@ function taskCard(t, { planner = false } = {}) {
   if (t.source === 'carry') chips.push('<span class="chip carry">carried over</span>');
   if (t.source === 'event') chips.push(`<span class="chip">📅 session${t.time ? ' ' + esc(t.time) : ''}</span>`);
   if (t.source === 'core') chips.push('<span class="chip">core</span>');
-  if (!t.counts) chips.push('<span class="chip bonus">bonus</span>');
+  if (t.round) chips.push(`<span class="chip">play round ${t.round}</span>`);
+  else if (!t.counts) chips.push('<span class="chip bonus">bonus</span>');
   if (t.blocked) chips.push('<span class="chip carry" title="' + esc(t.blocked) + '">⚠ not possible right now</span>');
   return `
     <button class="task ${t.status === 'done' ? 'done' : ''} ${mystery ? 'mystery' : ''}" style="${catVar(t.category)}" data-task="${t.id}" ${planner ? 'disabled' : ''}>
@@ -180,7 +194,11 @@ async function viewToday() {
   await loadState();
   const D = S.state.today;
   const gating = D.tasks.filter((t) => t.counts);
-  const bonus = D.tasks.filter((t) => !t.counts);
+  const bonus = D.tasks.filter((t) => !t.counts && !t.round);
+  const P = S.state.lock.play || {};
+  const rounds = {};
+  D.tasks.filter((t) => t.round).forEach((t) => { (rounds[t.round] = rounds[t.round] || []).push(t); });
+  const editRound = P.phase === 'study' && P.round ? P.round : 0;
   const todo = gating.filter((t) => t.status !== 'done');
   const allDone = gating.length && !todo.length;
   $('#view').innerHTML = `
@@ -188,7 +206,9 @@ async function viewToday() {
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
     ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
-    ${allDone ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
+    ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
+    ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
+    ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
     <div class="section-title"><h2>Before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
     ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">Nothing planned today, so Steam is open.</div>'}
     <div class="section-title"><h2>Bonus practice</h2><span class="muted">doesn't affect Steam</span></div>
@@ -204,12 +224,43 @@ async function viewToday() {
   await loadActivities();
   $('#bonus-act').innerHTML = S.activities.filter((a) => a.enabled).map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   $$('[data-task]').forEach((b) => b.addEventListener('click', () => openTask(+b.dataset.task)));
+  if (editRound) await wireRound();
   $('#add-bonus').onclick = (e) => guard(async () => { await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value, bonus: true }); viewToday(); }, e.target);
   $('#add-today').onclick = (e) => guard(async () => {
     if (!confirm('Add this to today\'s required tasks? It will have to be done before Steam opens.')) return;
     await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value });
     viewToday();
   }, e.target);
+}
+
+// -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)
+function roundSection(r, tasks, editable) {
+  const total = tasks.reduce((n, t) => n + t.est_min, 0);
+  const done = tasks.filter((t) => t.status === 'done').length;
+  return `<div class="section-title"><h2>Play round ${r}</h2><span class="muted">${done}/${tasks.length} done · ${fmtMin(total)} · ${editable ? 'earns the next hour of play' : 'done'}</span></div>
+    <div class="tasks">${tasks.map((t) => `<div class="roundtask">${taskCard(t)}${editable && t.status !== 'done' ? `<div class="row small-actions">
+      <select data-swap-for="${t.id}" aria-label="Swap for"><option value="">Swap for…</option></select>
+      <button class="ghost small" data-round-remove="${t.id}" title="Only while the round keeps 90 minutes">Remove</button></div>` : ''}</div>`).join('')}</div>
+    ${editable ? `<div class="card" style="margin-top:10px"><div class="row">
+      <select id="round-act" style="max-width:360px" aria-label="Activity"></select>
+      <button class="ghost" id="round-add">+ Add to this round</button></div>
+      <p class="hint">This round is for today only and doesn't carry over. Change it as you like, as long as it keeps at least 90 minutes. Anki and Boekenwurm count your whole day, so they can't be part of a round.</p></div>` : ''}`;
+}
+
+async function wireRound() {
+  const opts = await api('/api/play/choices');
+  const html = opts.map((a) => `<option value="${a.id}">${esc(a.name)} (~${fmtMin(a.est_min)})</option>`).join('');
+  $('#round-act').innerHTML = html;
+  $$('[data-swap-for]').forEach((sel) => {
+    sel.insertAdjacentHTML('beforeend', html);
+    sel.onchange = () => guard(async () => {
+      if (!sel.value) return;
+      await post(`/api/play/tasks/${sel.dataset.swapFor}/swap`, { activity_id: +sel.value });
+      viewToday();
+    }).finally(() => { sel.value = ''; });
+  });
+  $$('[data-round-remove]').forEach((b) => { b.onclick = (e) => guard(async () => { await post(`/api/play/tasks/${b.dataset.roundRemove}/remove`); viewToday(); }, e.target); });
+  $('#round-add').onclick = (e) => guard(async () => { await post('/api/play/add', { activity_id: +$('#round-act').value }); viewToday(); }, e.target);
 }
 
 // ------------------------------------------------------------------ task panel
@@ -1461,6 +1512,13 @@ async function viewSettings() {
           <button class="ghost small" id="plan-rec">${s.plan_version === 4 ? 'Reset to the recommended plan' : 'Use the recommended plan'}</button>
         </div>
         <div class="card">
+          <h2>Play-time mode <span class="chip">experimental</span></h2>
+          <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play, counted while Steam is open. You get warnings at 30, 15 and 5 minutes left (the last one is urgent); then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
+          <label class="inline"><input type="checkbox" id="pt-on" ${(s.playtime || {}).tomorrow ? 'checked' : ''}> Use play-time mode</label>
+          <p class="hint">Today: <b>${(s.playtime || {}).today ? 'on' : 'off'}</b> · from tomorrow: <b>${(s.playtime || {}).tomorrow ? 'on' : 'off'}</b>. A change starts at the next 02:00 reset, so it never changes today.</p>
+          <div class="row"><button id="pt-save">Save</button></div>
+        </div>
+        <div class="card">
           <h2>Claude (textbook grading)</h2>
           <p class="muted">Uses your own Anthropic API key. It's stored in Poortwachter's root-only folder and never sent to the browser.</p>
           <label for="c-key">API key ${s.claude_key_set ? '<span class="chip bonus">saved</span>' : ''}</label>
@@ -1564,6 +1622,10 @@ async function viewSettings() {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
   }, e.target);
+  $('#pt-save').onclick = (e) => guard(async () => {
+    await post('/api/settings', { playtime: { on: $('#pt-on').checked } });
+    toast('Saved. It starts at the next 02:00 reset.'); viewSettings();
+  }, e.target);
   $('#plan-rec').onclick = (e) => guard(async () => {
     if (!confirm('Replace your weekly plan with the recommended one? Days from tomorrow are redrawn.')) return;
     await post('/api/plan/recommended'); toast('Recommended plan in place.'); viewSettings();
@@ -1638,3 +1700,13 @@ async function viewSettings() {
 window.closePanel = closePanel;
 route();
 setInterval(() => { if (S.view === 'today' && $('#panel-wrap').hidden) viewToday().catch(() => {}); else loadState().catch(() => {}); }, 60000);
+// Play-time mode: keep the countdown in the lock bar fresh, and bring the new round up as soon as the hour ends.
+setInterval(async () => {
+  const P = S.state && S.state.lock && S.state.lock.play;
+  if (!P || P.phase !== 'play') return;
+  try {
+    const L = await api('/api/lock');
+    S.state.lock = L; renderLock();
+    if (!(L.play && L.play.phase === 'play') && S.view === 'today' && $('#panel-wrap').hidden) viewToday();
+  } catch { /* offline for a moment */ }
+}, 15000);

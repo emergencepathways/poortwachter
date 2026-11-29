@@ -2,6 +2,22 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.6.0] - 2026-11-29
+
+### Added
+- **Play-time mode** (experimental; Settings → Play-time mode). Instead of opening Steam for the rest of the day,
+  finishing the day's plan earns **one hour** of play, counted while Steam is open. Warnings come at 30, 15 and 5
+  minutes left; the 5-minute one is urgent (a notification that stays on screen, an alarm and the Poortwachter
+  window). When the hour is used up Steam is closed straight away and a fresh round of at least **90 minutes** of
+  study is drawn; finishing it earns the next hour, as often as you like.
+  - Rounds are for today only: they don't gate the day, don't count for free-day hours, the streak or history, and
+    never carry over. They can be changed on the day (add, remove, swap) as long as a round keeps 90 minutes.
+    Anki and Boekenwurm count the whole day, so they aren't part of rounds.
+  - A planned free day gives the first hour without study; after that it's rounds too. The emergency key (with or
+    without a banked day) still opens Steam for the rest of the day, for now.
+  - Switching the mode on or off starts at the next 02:00 reset, so it never changes today.
+  - `poortwachter status` shows the hour or the round.
+
 ## [4.5.0] - 2026-11-29
 
 ### Added
