@@ -237,6 +237,24 @@ class ReadingRoundTests(PlayBase):
         self.read.update(pages_at_level=11, pages=11)
         self.assertTrue(self.actions.check(t["id"])["ok"])
 
+    def test_extra_pages_in_one_round_dont_carry_into_the_next(self):
+        t = self.reading_task()                      # round 1 starts at 6 pages
+        self.read.update(pages_at_level=13, pages=13)  # 7 read, 5 needed
+        self.assertTrue(self.actions.check(t["id"])["ok"])
+        self.finish_round(1)
+        self.lock()
+        self.use_hour(1)
+        self.lock()                                  # round 2 appears
+        self.db.connect().execute("DELETE FROM tasks WHERE round = 2 AND kind = 'bw_reading'")
+        self.play.add(self.reading["id"])
+        t2 = next(x for x in self.play.round_tasks(self.today, 2) if x["kind"] == "bw_reading")
+        self.assertEqual(t2["progress"]["since"]["pages"], 13)
+        res = self.actions.check(t2["id"])
+        self.assertFalse(res["ok"])
+        self.assertIn("0/5 pages", res["message"], "the 2 extra pages stayed in round 1")
+        self.read.update(pages_at_level=18, pages=18)
+        self.assertTrue(self.actions.check(t2["id"])["ok"])
+
     def test_or_20_more_active_minutes(self):
         t = self.reading_task()
         self.read.update(active_minutes_at_level=45)
