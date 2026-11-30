@@ -65,6 +65,32 @@ CREATE TABLE IF NOT EXISTS play_rounds (   -- play-time mode: one row per hour o
     ended_at   REAL,
     PRIMARY KEY (day, round)
 );
+CREATE TABLE IF NOT EXISTS play_bonus (        -- play-time mode: extra minutes earned by activity, used per day
+    day  TEXT PRIMARY KEY,
+    used REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS fitness_activities (  -- Garmin activities, by study day (only these fields are kept)
+    id          INTEGER PRIMARY KEY,           -- Garmin's activityId
+    day         TEXT NOT NULL,
+    start_local TEXT NOT NULL,
+    type_key    TEXT NOT NULL DEFAULT '',
+    parent_id   INTEGER,
+    minutes     REAL NOT NULL DEFAULT 0,
+    km          REAL NOT NULL DEFAULT 0,
+    moderate    INTEGER NOT NULL DEFAULT 0,
+    vigorous    INTEGER NOT NULL DEFAULT 0,
+    fetched_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS fitness_activities_day ON fitness_activities (day);
+CREATE TABLE IF NOT EXISTS fitness_days (        -- Garmin's daily intensity minutes (calendar days)
+    day      TEXT PRIMARY KEY,
+    moderate INTEGER NOT NULL DEFAULT 0,
+    vigorous INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS fitness_sync (        -- when each study day was last fetched from Garmin
+    day       TEXT PRIMARY KEY,
+    synced_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS unlocks (
     day    TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
@@ -308,6 +334,7 @@ def recommended_plan(conn=None):
 DEFAULT_SETTINGS = {
     "schedule": _default_schedule(),
     "claude_api_key": "",
+    "garmin_api_key": "",            # Garmin Connect personal API key (root-only database, never sent to the browser)
     "claude_model": "claude-sonnet-5-5",
     "anki_collection": "",            # auto-detected when empty
     "bw_url": "",

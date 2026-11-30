@@ -10,7 +10,7 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   via the Claude API), `actions.py` (how each task kind is completed), `verify_*.py` (Anki, Boekenwurm),
   `watchdog.py` (closes Steam; `Jobs` runs calendar import), `server.py` (local web app + JSON API
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
-  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
+  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
@@ -46,7 +46,12 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   day) earns 1 hour, counted while Steam is open; warnings at 30/15/5 min (5 = urgent: critical notification, alarm,
   window); at 0 Steam is closed at once and a fresh round of ≥ 90 min (tasks.round ≥ 1, counts 0, today only, no
   Anki / BW cards / BW diary, editable while it keeps 90 min) earns the next hour. BW reading in a round (max one)
-  counts only reading on top of a baseline taken when the round appears (progress.since). The emergency key still opens the day (she
+  counts only reading on top of a baseline taken when the round appears (progress.since).
+  Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.
+  Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
+  locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key
+  bypasses. Pace: 6 active days (one rest day). Rewards: activity minutes × ratio (cap per day) extend play in
+  play-time mode, from the next day. A Garmin task in a play round counts only activities new since the round. The emergency key still opens the day (she
   may limit its uses in this mode later).
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,

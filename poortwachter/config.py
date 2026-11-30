@@ -48,6 +48,7 @@ KINDS = {
     "recording": "Voice recording (minimum length)",
     "textbook": "Textbook exercise (graded by Claude)",
     "honor": "Honour check-off (with a note)",
+    "garmin": "Garmin activity (minutes or km, checked with your watch's data)",
 }
 
 

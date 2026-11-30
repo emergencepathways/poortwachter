@@ -2,6 +2,24 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.8.0] - 2026-11-30
+
+### Added
+- **Garmin activity**, through Garmin's official Personal API with your own key (Settings → Garmin). Poortwachter
+  keeps only each activity's start time, type, minutes, distance and intensity minutes, on this computer, and syncs
+  this week and last week every 10 minutes.
+- **Daily Garmin task** (Library → new activity → Garmin activity): minutes or kilometres, of any activity or one
+  type (a family like "running" includes treadmill and trail runs), added up over the day or in one activity. It's
+  checked automatically. In a play-time round only activities recorded after the round appeared count.
+- **Weekly activity goal**, e.g. 150 minutes Monday to Sunday (recorded activities, or Garmin's intensity minutes).
+  A week that falls short locks Steam until the missing minutes are made up; those minutes don't count toward the new
+  week. If last week can't be checked with Garmin, Steam stays locked with a clear message. Changes start next
+  Monday. The emergency key still opens the day.
+- **Pace** on the Today page: the week day by day, the last 7 days, a warning when you're behind (an afternoon
+  notification too), and the minutes a day still needed, keeping one rest day.
+- **Play time for activity** (play-time mode): activity minutes earn extra play minutes once the hour runs out, at a
+  set ratio up to a daily cap. Changes start the next day.
+
 ## [4.7.0] - 2026-11-29
 
 ### Added

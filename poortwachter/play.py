@@ -14,6 +14,8 @@
 - The emergency key (either form) still opens Steam for the rest of the day. (The owner plans to limit how often it
   works in this mode later.)
 - Switching the mode on or off applies from the next day, so nothing can weaken today.
+- Activity rewards (fitness.reward_minutes): Garmin activity today earns extra play minutes, a daily pool used once an
+  hour runs out (before Steam closes). Only while play is open anyway, so it never replaces study.
 """
 
 import json
@@ -27,7 +29,7 @@ PLAY_SECONDS = 3600
 ALERTS = (30, 15, 5)        # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
 DAY_TOTAL_KINDS = {"anki", "bw_cards", "bw_diary"}
-ONE_PER_ROUND = {"bw_reading"}  # counted from a baseline; two in one round would count the same reading twice
+ONE_PER_ROUND = {"bw_reading", "garmin"}  # counted from a baseline; two in one round would count the same work twice
 
 
 class PlayError(Exception):
@@ -92,15 +94,17 @@ def _grant(day, rnd):
 
 def _pool():
     from . import verify_boekenwurm
-    bw = verify_boekenwurm.connected()
+    from . import fitness
+    bw, garmin = verify_boekenwurm.connected(), fitness.key_set()
     return [a for a in (roster._with_minutes(x) for x in roster.activities(enabled_only=True))
-            if a["kind"] not in DAY_TOTAL_KINDS and (bw or a["kind"] != "bw_reading")]
+            if a["kind"] not in DAY_TOTAL_KINDS and (bw or a["kind"] != "bw_reading")
+            and (garmin or a["kind"] != "garmin")]
 
 
 def _start_baselines(day, rnd):
     from . import actions
     for t in round_tasks(day, rnd):
-        if t["kind"] == "bw_reading" and t["status"] != "done":
+        if t["kind"] in ONE_PER_ROUND and t["status"] != "done":
             try:
                 actions.reading_baseline(t["id"])
             except Exception:  # noqa: BLE001 — the first check takes it instead
@@ -160,7 +164,7 @@ def state(day, base_reason):
             return {"phase": "study", "round": 0}
         _grant(day, 0)
         cur = _rows(day)[-1]
-    if cur["used"] < PLAY_SECONDS:
+    if cur["used"] < PLAY_SECONDS or _bonus_left(day) > 0:
         return _play_view(cur)
     nxt = cur["round"] + 1
     if not round_tasks(day, nxt):
@@ -174,25 +178,53 @@ def state(day, base_reason):
             "minutes": _round_minutes(tasks), "hours_played": len(rows)}
 
 
+def _bonus_total(day):
+    from . import fitness
+    return fitness.reward_minutes(day) * 60
+
+
+def _bonus_used(day):
+    r = db.connect().execute("SELECT used FROM play_bonus WHERE day = ?", (day,)).fetchone()
+    return r["used"] if r else 0.0
+
+
+def _bonus_left(day):
+    return max(0.0, _bonus_total(day) - _bonus_used(day))
+
+
 def _play_view(row):
-    left = max(0, PLAY_SECONDS - row["used"])
+    bonus = _bonus_left(row["day"])
+    left = max(0, PLAY_SECONDS - row["used"]) + bonus
     return {"phase": "play", "round": row["round"], "seconds_left": int(left), "used": int(row["used"]),
-            "hour": row["round"] + 1, "urgent": left <= 5 * 60}
+            "hour": row["round"] + 1, "urgent": left <= 5 * 60, "bonus_left": int(bonus),
+            "bonus_total": int(_bonus_total(row["day"])), "on_bonus": row["used"] >= PLAY_SECONDS}
 
 
 def use(day, rnd, seconds):
     """Add time Steam was open to the current hour. Returns the warnings to give now and whether the hour ran out."""
     conn = db.connect()
     row = conn.execute("SELECT * FROM play_rounds WHERE day = ? AND round = ?", (day, rnd)).fetchone()
-    if not row or row["used"] >= PLAY_SECONDS:
+    bonus_left = _bonus_left(day)
+    if not row or (row["used"] >= PLAY_SECONDS and bonus_left <= 0):
         return {"alerts": [], "ended": False, "seconds_left": 0}
-    used = min(PLAY_SECONDS, row["used"] + max(0.0, min(float(seconds), MAX_GAP)))
-    given = json.loads(row["alerts"])
-    left = PLAY_SECONDS - used
+    add = max(0.0, min(float(seconds), MAX_GAP))
+    used = row["used"]
+    if used < PLAY_SECONDS:
+        spill = max(0.0, used + add - PLAY_SECONDS)
+        used = min(PLAY_SECONDS, used + add)
+    else:
+        spill = add
+    if spill:  # past the hour: from the activity bonus
+        conn.execute("INSERT INTO play_bonus (day, used) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET used = used + ?",
+                     (day, spill, spill))
+        bonus_left = _bonus_left(day)
+    left = (PLAY_SECONDS - used) + bonus_left
+    # Warnings whose moment is well ahead again (more bonus came in) can come again.
+    given = [m for m in json.loads(row["alerts"]) if left <= m * 60 + 30]
     new = [m for m in ALERTS if m not in given and left <= m * 60 and left > 0]
     # Only the most urgent of several thresholds crossed at once (e.g. after a long pause) is shown.
     shown = new[-1:] if new else []
-    ended = used >= PLAY_SECONDS
+    ended = left <= 0
     conn.execute("UPDATE play_rounds SET used = ?, alerts = ?, ended_at = ? WHERE day = ? AND round = ?",
                  (used, json.dumps(given + new), time.time() if ended else None, day, rnd))
     if ended:
@@ -223,7 +255,7 @@ def _activity(activity_id):
 def _once_per_round(day, rnd, a, replacing=None):
     if a["kind"] in ONE_PER_ROUND and any(
             t["kind"] == a["kind"] and t["id"] != replacing for t in round_tasks(day, rnd)):
-        raise PlayError("This round already has Boekenwurm reading: one per round (both would count the same pages).")
+        raise PlayError("This round already has one of these: one per round (both would count the same work).")
 
 
 def add(activity_id):

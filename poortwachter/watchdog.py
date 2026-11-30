@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from . import config, db, play, roster
+from . import config, db, fitness, play, roster
 
 # Process names (as in /proc/PID/comm, max 15 chars). Steam's helpers with
 # generic names (reaper, pv-bwrap) are caught by their command line instead,
@@ -114,7 +114,9 @@ def open_window(user):
 
 def notify(user, state, open_app=True):
     p = state.get("play") or {}
-    if p.get("phase") == "study" and p.get("round"):
+    if state.get("fitness"):
+        body = state["fitness"]["message"]
+    elif p.get("phase") == "study" and p.get("round"):
         left = p["total"] - p["done"]
         body = (f"Your hour of play is used up. {left} task{'s' if left != 1 else ''} (~{p['minutes_left']} min) "
                 "earn the next hour. Eerst Nederlands, dan spelen!")
@@ -168,6 +170,7 @@ class Watchdog(threading.Thread):
         self.last_notify = 0
         self.last_auto = 0
         self.last_seen = None  # play-time mode: when Steam was last seen open
+        self.pace_warned = None  # the day the activity pace warning was last given
 
     def run(self):
         conf = config.read_conf()
@@ -183,6 +186,17 @@ class Watchdog(threading.Thread):
                 db.log("watchdog-error", repr(e))
             self.stop.wait(SCAN_EVERY)
 
+    def pace(self, user, day):
+        """Once a day after 12:00: a nudge when the weekly activity goal is falling behind its pace, so it doesn't all
+        land on Sunday."""
+        if self.pace_warned == day or time.localtime().tm_hour < 12:
+            return
+        self.pace_warned = day
+        msg = fitness.pace_warning(day)
+        if msg:
+            run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "normal", "-i", "dialog-information",
+                               "Activity goal: behind this week", msg])
+
     def tick(self, user, uid, conf):
         # Automatic checks (Anki/Boekenwurm) every 3 minutes, so finishing your
         # reviews opens Steam even if the app isn't open.
@@ -191,6 +205,7 @@ class Watchdog(threading.Thread):
             from . import actions
             actions.auto_check_all()
         state = roster.lock_state()
+        self.pace(user, state["day"])
         p = state.get("play") or {}
         if state["unlocked"] and p.get("phase") != "play":
             return
@@ -224,7 +239,7 @@ class Watchdog(threading.Thread):
 
 
 class Jobs(threading.Thread):
-    """Background chores, whoever is logged in: calendar import (hourly)."""
+    """Background chores, whoever is logged in: calendar import (hourly), Garmin activity (every 10 minutes)."""
     daemon = True
 
     def __init__(self):
@@ -243,4 +258,8 @@ class Jobs(threading.Thread):
                     ical.sync()
             except Exception as e:  # noqa: BLE001
                 db.log("calendar-error", repr(e)[:300])
+            try:
+                fitness.auto_sync()  # Garmin: this week and last, every 10 minutes
+            except Exception as e:  # noqa: BLE001
+                db.log("garmin-error", repr(e)[:300])
             self.stop.wait(60)

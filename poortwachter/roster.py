@@ -449,6 +449,10 @@ def lock_state(day=None):
     unlocked = reason != "locked"
     if play_state and play_state["phase"] != "bypass":
         unlocked = play_state["phase"] == "play"  # play-time mode: Steam opens by the hour
+    from . import fitness
+    fit = None if reason in ("emergency", "emergency_free_day") else fitness.lock_check(day)
+    if fit:
+        unlocked = False  # a missed weekly activity goal keeps Steam shut until it's made up
     return {
         "day": day,
         "unlocked": unlocked,
@@ -456,6 +460,7 @@ def lock_state(day=None):
         "done": done, "total": total, "minutes_left": minutes_left,
         "next_reset": next_reset().isoformat(timespec="minutes"),
         "play": play_state,
+        "fitness": fit,
     }
 
 

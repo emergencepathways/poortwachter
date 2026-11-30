@@ -304,3 +304,12 @@ label.btn { cursor: pointer; }
 .roundtask { display: flex; flex-direction: column; gap: 6px; }
 .roundtask .small-actions { gap: 6px; }
 .roundtask .small-actions select { flex: 1; min-width: 0; font-size: .85rem; }
+
+/* Garmin activity */
+.card.activity .bar { margin: 10px 0; }
+.fbars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 96px; margin: 8px 0 10px; }
+.fbar { display: grid; grid-template-rows: 1fr auto auto; align-items: end; text-align: center; font-size: .75rem; color: var(--muted); }
+.fbar i { display: block; background: var(--good); border-radius: 4px 4px 0 0; min-height: 2px; width: 70%; margin: 0 auto; }
+.fbar.today i { background: var(--oranje); }
+.fbar.future i { background: transparent; }
+.fbar b { font-weight: 600; color: var(--ink, inherit); }

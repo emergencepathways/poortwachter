@@ -71,6 +71,10 @@ function kindSummary(t) {
     }
     case 'bw_cards': return `${p.cards} Boekenwurm cards`;
     case 'bw_diary': return 'Diary entry in Boekenwurm';
+    case 'garmin': {
+      const parts = [p.minutes ? `${p.minutes} min` : '', p.km ? `${p.km} km` : ''].filter(Boolean);
+      return `${parts.join(' or ')} of ${p.activity_type ? p.activity_type.replace(/_/g, ' ') : 'activity'}${p.single ? ' in one go' : ''} (Garmin)`;
+    }
     case 'timer': return `${p.minutes} min timer${p.note_words ? ` + ${p.note_words}-word note` : ''}${p.screenshot === 'required' ? ' + screenshot' : p.screenshot === 'optional' ? ' (screenshot optional)' : ''}`;
     case 'note': return `${p.min_words}+ words in Dutch${p.prompt_set === 'diary' ? ' · diary prompt' : ''}`;
     case 'recording': { const s = p.min_seconds || 60; return `Record ${s < 60 ? s + ' s' : Math.round(s / 60 * 10) / 10 + ' min'}`; }
@@ -104,11 +108,15 @@ function renderLock() {
     free_day: ['🏖️', 'Free day: Steam is open', `Paid with 24 saved hours. Geniet ervan! Back to it after ${reset}.`],
     emergency_free_day: ['🔓', 'Emergency key: paid with a free day', `Your chain is safe. Back to it after ${reset}.`] }[L.reason];
   let extra = '';
-  if (P.phase === 'play') {
+  if (L.fitness) {
+    icon = '🏃'; title = L.fitness.reason === 'owed' ? `Steam is locked: ${L.fitness.left} activity minutes to make up` : 'Steam is locked: last week\'s activity isn\'t checked yet';
+    sub = L.fitness.message;
+    pct = L.fitness.owed ? Math.round((L.fitness.paid / L.fitness.owed) * 100) : 0;
+  } else if (P.phase === 'play') {
     const m = Math.ceil(P.seconds_left / 60);
     icon = P.urgent ? '⏰' : '🎮'; title = `Speeltijd: ${m} min left${P.hour > 1 ? ` (hour ${P.hour})` : ''}`;
-    sub = 'Play-time mode: counted while Steam is open. Warnings at 30, 15 and 5 minutes; then Steam closes and 90 minutes of study earn the next hour.';
-    pct = Math.round((P.seconds_left / 3600) * 100);
+    sub = `Play-time mode: counted while Steam is open${P.bonus_total ? `, including ${Math.round(P.bonus_left / 60)} of ${Math.round(P.bonus_total / 60)} bonus minutes earned by activity` : ''}. Warnings at 30, 15 and 5 minutes; then Steam closes and 90 minutes of study earn the next hour.`;
+    pct = Math.min(100, Math.round((P.seconds_left / (3600 + (P.bonus_total || 0))) * 100));
     if (P.urgent) extra = 'urgent';
   } else if (P.phase === 'study' && P.round) {
     icon = '🔒'; title = `Steam is locked: round ${P.round}, ${P.total - P.done} task${P.total - P.done === 1 ? '' : 's'} to go`;
@@ -206,6 +214,7 @@ async function viewToday() {
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
     ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
+    ${S.state.fitness ? activityCard(S.state.fitness) : ''}
     ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
     ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
     ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
@@ -231,6 +240,27 @@ async function viewToday() {
     await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value });
     viewToday();
   }, e.target);
+}
+
+// -- Garmin activity this week (weekly goal, pace, minutes a day still needed)
+function activityCard(F) {
+  const g = F.goal;
+  const days = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+  const max = Math.max(30, ...F.per_day.map((d) => d.minutes));
+  const today = S.state.today.day;
+  const bars = F.per_day.map((d, i) => `<div class="fbar ${d.day === today ? 'today' : ''} ${d.day > today ? 'future' : ''}" title="${esc(d.day)}: ${d.minutes} min"><i style="height:${Math.round((d.minutes / max) * 100)}%"></i><span>${days[i]}</span><b>${d.day <= today ? d.minutes : ''}</b></div>`).join('');
+  let line;
+  if (!g.on) line = `<p class="muted">${F.total} activity minutes this week · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Settings → Garmin.</p>`;
+  else if (F.remaining <= 0) line = `<p class="ok">✓ Weekly goal reached: ${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
+  else line = `<p><b>${F.total} of ${g.minutes} minutes</b> this week. To make it: about <b>${F.need_per_day} min a day</b> for the next ${F.active_days_left} day${F.active_days_left === 1 ? '' : 's'}${F.rest_taken ? ' (you\'ve had your rest day)' : ', keeping one rest day'}.</p>
+    <p class="muted">Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
+  const warn = F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: catching up on Sunday is hard.</div>` : '';
+  const owed = F.ledger && F.ledger.left ? `<div class="card err" style="margin:8px 0 0">Last week fell short: ${F.ledger.left} more minutes open Steam (${F.ledger.paid}/${F.ledger.owed} made up). They don't count toward this week.</div>` : '';
+  const sync = F.sync_error ? `<p class="hint err">Garmin: ${esc(F.sync_error)}</p>` : (F.last_sync ? `<p class="hint">Synced with Garmin at ${new Date(F.last_sync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Sync your watch in the Garmin Connect app to update.</p>` : '');
+  return `<div class="card activity">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
+    ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
+    <div class="fbars">${bars}</div>${line}${warn}${owed}${sync}</div>`;
 }
 
 // -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)
@@ -304,7 +334,7 @@ async function openTask(id) {
   }
   if (t.status === 'done' && t.kind === 'textbook' && t.day === S.state?.today?.day && await hasBank()) return panelOefenen(t);
   if (t.status === 'done') return openDone(t);
-  const fn = { anki: panelCheck, bw_reading: panelCheck, bw_cards: panelCheck, bw_diary: panelCheck, timer: panelTimer, note: panelNote, recording: panelRecording, textbook: panelTextbook, honor: panelHonor }[t.kind];
+  const fn = { anki: panelCheck, bw_reading: panelCheck, bw_cards: panelCheck, bw_diary: panelCheck, garmin: panelCheck, timer: panelTimer, note: panelNote, recording: panelRecording, textbook: panelTextbook, honor: panelHonor }[t.kind];
   if (fn) fn(t);
 }
 
@@ -329,13 +359,14 @@ function panelCheck(t) {
       ? `Read in Boekenwurm. Target: <b>${p.target} ${esc(p.metric)}</b> today. Finish or leave the reading session so it syncs, then press Check.`
       : `Read in Boekenwurm${p.at_level !== false ? ' <b>at or above your level</b>' : ''}: <b>${[p.pages ? p.pages + ' pages' : '', p.minutes ? p.minutes + ' minutes of active reading' : ''].filter(Boolean).join('</b> or <b>')}</b>, whichever comes first${t.round ? ', <b>on top of what you had read when this play round started</b>' : ''}. Stuck on a hard page? The minutes still count. Finish or leave the session so it syncs.`,
     bw_cards: `Review your Boekenwurm flashcards. Target: <b>${p.cards}</b> cards today.`,
+    garmin: `Record ${[p.minutes ? `<b>${p.minutes} minutes</b>` : '', p.km ? `<b>${p.km} km</b>` : ''].filter(Boolean).join(' or ')} of <b>${esc((p.activity_type || 'any activity').replace(/_/g, ' '))}</b>${p.single ? ' in one activity' : ' today (activities add up)'}${t.round ? ', <b>recorded after this play round started</b>' : ''} on your Garmin watch, then sync it with the Garmin Connect app.`,
     bw_diary: 'Write a diary entry in Boekenwurm (your phone is fine). Poortwachter only learns that you wrote, never what. Or do a Poortwachter diary task instead if you want grammar hints here.',
   }[t.kind];
   openPanel(`${panelHead(t)}
     <div class="card"><p>${how}</p>
       <div id="check-msg" class="muted">${esc((t.progress || {}).message || 'Not checked yet.')}</div>
       <div class="row" style="margin-top:12px"><button id="check" class="big">Check now</button>
-      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}</div>
+      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}${t.kind === 'garmin' ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Garmin settings</a>' : ''}</div>
       <p class="hint">Poortwachter also checks every few minutes in the background, so Steam opens on its own once you hit the target.</p>
     </div>`);
   const run = async (btn) => guard(async () => {
@@ -1174,6 +1205,7 @@ const KIND_FIELDS = {
   bw_reading: [['pages', 'number', 'Pages (0 = don\'t count pages)'], ['minutes', 'number', 'OR active reading minutes (0 = don\'t count time)'], ['at_level', 'checkbox', 'Only reading at or above my level counts']],
   bw_diary: [],
   bw_cards: [['cards', 'number', 'Cards reviewed today']],
+  garmin: [['minutes', 'number', 'Minutes (0 = don\'t count time)'], ['km', 'number', 'OR kilometres (0 = don\'t count distance)'], ['activity_type', 'text', 'Activity type (empty = any): running, cycling, walking, swimming, hiking, strength_training, yoga… A family like "running" includes treadmill and trail runs.'], ['single', 'checkbox', 'Must be one activity (not several added up)']],
   timer: [['minutes', 'number', 'Minutes'], ['note_words', 'number', 'Dutch note afterwards: minimum words (0 = none)'], ['note_prompt', 'text', 'Note prompt'], ['url', 'text', 'Website to open (optional, https://…)'], ['screenshot', 'select:off,optional,required', 'Screenshot as proof']],
   note: [['min_words', 'number', 'Minimum words'], ['prompt_set', 'select:,diary', 'Prompts: empty = the fixed prompt below; diary = one of the 20 diary prompts'], ['prompt', 'text', 'Fixed writing prompt']],
   recording: [['min_seconds', 'number', 'Minimum seconds'], ['prompt', 'text', 'Fixed prompt (empty = random from your prompt list)']],
@@ -1181,7 +1213,7 @@ const KIND_FIELDS = {
   honor: [['note_words', 'number', 'Note: minimum words'], ['label', 'text', 'Question to answer'], ['link', 'checkbox', 'Ask for a link (e.g. italki lesson)']],
 };
 const KIND_DEFAULTS = {
-  anki: { decks: [], reviews: 50, clear_due: false }, bw_reading: { pages: 5, minutes: 20, at_level: true }, bw_cards: { cards: 20 }, bw_diary: {},
+  anki: { decks: [], reviews: 50, clear_due: false }, bw_reading: { pages: 5, minutes: 20, at_level: true }, bw_cards: { cards: 20 }, bw_diary: {}, garmin: { minutes: 30, km: 0, activity_type: '', single: false },
   timer: { minutes: 15, note_words: 20, note_prompt: '', url: '', screenshot: 'off' }, note: { min_words: 50, prompt_set: '', prompt: '' }, recording: { min_seconds: 120, prompt: '' },
   textbook: { mode: 'queue' }, honor: { note_words: 10, label: '', link: false },
 };
@@ -1512,6 +1544,29 @@ async function viewSettings() {
           <button class="ghost small" id="plan-rec">${s.plan_version === 4 ? 'Reset to the recommended plan' : 'Use the recommended plan'}</button>
         </div>
         <div class="card">
+          <h2>Garmin</h2>
+          <p class="muted">Reads your activities through Garmin's official Personal API, with your own key. Only the start time, type, minutes, distance and intensity minutes of each activity are kept, on this computer. Make a key in Garmin Connect (web): <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Settings → Personal API key</a>.</p>
+          <label for="g-key">Personal API key ${s.garmin_key_set ? '<span class="chip bonus">saved</span>' : ''}</label>
+          <input type="password" id="g-key" placeholder="${s.garmin_key_set ? '•••••••• (leave empty to keep)' : 'Paste your key'}" autocomplete="off">
+          ${s.garmin_key_set ? `<p class="${(s.garmin_last_sync || {}).error ? 'err' : 'hint'}">${(s.garmin_last_sync || {}).error ? '⚠ ' + esc(s.garmin_last_sync.error) : ((s.garmin_last_sync || {}).at ? 'Last synced ' + new Date(s.garmin_last_sync.at * 1000).toLocaleString() : 'Not synced yet.')}</p>` : ''}
+          <div class="row"><button id="g-save">Save</button>${s.garmin_key_set ? '<button class="ghost" id="g-test">Test &amp; sync</button><button class="danger" id="g-clear">Remove key</button>' : ''}</div>
+          <hr>
+          <h3>Weekly goal</h3>
+          <label class="inline"><input type="checkbox" id="fg-on" ${s.fitness_goal.next_week.on ? 'checked' : ''}> Weekly activity goal</label>
+          <div class="row"><input type="number" id="fg-min" min="10" max="2000" step="10" value="${s.fitness_goal.next_week.minutes}" style="max-width:110px"><span class="muted">minutes, Monday to Sunday</span></div>
+          <label for="fg-metric">What counts</label>
+          <select id="fg-metric"><option value="activities" ${s.fitness_goal.next_week.metric !== 'intensity' ? 'selected' : ''}>Minutes of recorded activities</option><option value="intensity" ${s.fitness_goal.next_week.metric === 'intensity' ? 'selected' : ''}>Garmin's intensity minutes (vigorous counts double)</option></select>
+          <label class="inline" style="margin-top:8px"><input type="checkbox" id="fg-lock" ${s.fitness_goal.next_week.lock ? 'checked' : ''}> A missed week locks Steam until the missing minutes are made up</label>
+          <p class="hint">This week: <b>${s.fitness_goal.this_week.on ? s.fitness_goal.this_week.minutes + ' min' : 'no goal'}</b> · from ${esc(fmtDate(s.fitness_goal.from))}: <b>${s.fitness_goal.next_week.on ? s.fitness_goal.next_week.minutes + ' min' : 'no goal'}</b>. Changes start next Monday, so they never change the week you're in. A day-by-day pace with one rest day is on the Today page, and a reminder comes in the afternoon when you fall behind.</p>
+          <hr>
+          <h3>Play time for activity</h3>
+          <label class="inline"><input type="checkbox" id="fr-on" ${s.fitness_rewards.tomorrow.on ? 'checked' : ''}> Activity earns extra play time (play-time mode)</label>
+          <div class="row"><input type="number" id="fr-ratio" min="0" max="2" step="0.1" value="${s.fitness_rewards.tomorrow.ratio}" style="max-width:90px"><span class="muted">play minutes per activity minute</span></div>
+          <div class="row"><input type="number" id="fr-cap" min="0" max="240" step="5" value="${s.fitness_rewards.tomorrow.cap}" style="max-width:90px"><span class="muted">at most this many play minutes a day</span></div>
+          <p class="hint">For example 0.5 and 30: an hour's run adds 30 minutes once your hour of play runs out. Only once the day's study is done. Changes start tomorrow.</p>
+          <div class="row"><button id="fg-save">Save goal &amp; rewards</button></div>
+        </div>
+        <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
           <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play, counted while Steam is open. You get warnings at 30, 15 and 5 minutes left (the last one is urgent); then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
           <label class="inline"><input type="checkbox" id="pt-on" ${(s.playtime || {}).tomorrow ? 'checked' : ''}> Use play-time mode</label>
@@ -1621,6 +1676,14 @@ async function viewSettings() {
   $('#st-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
+  }, e.target);
+  $('#g-save').onclick = (e) => guard(async () => { await save({ garmin_api_key: $('#g-key').value.trim() }); viewSettings(); }, e.target);
+  if ($('#g-test')) $('#g-test').onclick = (e) => guard(async () => { const r = await post('/api/garmin/test'); toast(`The key works: ${r.week.total} activity minutes this week.`); viewSettings(); }, e.target);
+  if ($('#g-clear')) $('#g-clear').onclick = (e) => guard(async () => { if (!confirm('Remove the Garmin key? With a weekly goal on, last week can\'t be checked without it, and Steam stays locked.')) return; await post('/api/settings/clear_garmin_key'); viewSettings(); }, e.target);
+  $('#fg-save').onclick = (e) => guard(async () => {
+    await post('/api/settings', { fitness_goal: { on: $('#fg-on').checked, minutes: +$('#fg-min').value || 150, metric: $('#fg-metric').value, lock: $('#fg-lock').checked },
+      fitness_rewards: { on: $('#fr-on').checked, ratio: +$('#fr-ratio').value || 0, cap: +$('#fr-cap').value || 0 } });
+    toast('Saved. The goal starts next Monday, rewards tomorrow.'); viewSettings();
   }, e.target);
   $('#pt-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { playtime: { on: $('#pt-on').checked } });

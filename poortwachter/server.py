@@ -16,7 +16,8 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (__version__, actions, config, db, events, grammar, ical, oefenen, play, pto, roster, speech,
+from . import (__version__, actions, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
+               speech,
                textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
@@ -29,7 +30,8 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "bw_paragraphs_per_page", "speaking_prompts", "min_fill_minutes", "active_textbook",
             "category_caps", "event_minimum_activity", "plan_days_ahead", "bw_site", "languagetool",
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
-            "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime"}
+            "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
+            "garmin_api_key", "fitness_goal", "fitness_rewards"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -124,6 +126,11 @@ def settings_view():
         "textbook_minutes": db.get_setting("textbook_minutes"),
         "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
         "playtime": play.view(),
+        "garmin_key_set": fitness.key_set(),
+        "garmin_last_sync": db.get_setting("garmin_last_sync") or {},
+        "fitness_goal": fitness.goal_view(),
+        "fitness_rewards": {"today": fitness.rewards_setting(roster.today()),
+                            "tomorrow": fitness.rewards_setting(roster.tomorrow())},
         "textbook_hardcore": db.get_setting("textbook_hardcore"),
         "ramp": db.get_setting("ramp"),
         "ramp_state": db.get_setting("ramp_state"),
@@ -155,6 +162,7 @@ def api_state(h, m):
         "streak": roster.streak(),
         "history": roster.history(21),
         "emergency_30d": unlocks,
+        "fitness": fitness.week_view(t) if fitness.key_set() or fitness.goal_for(fitness.week_start(t))["on"] else None,
         "categories": CATEGORIES,
         "kinds": KINDS,
     }
@@ -578,6 +586,13 @@ def _clean_activity(b):
     params = b.get("params") or {}
     if not isinstance(params, dict):
         raise HTTPError(400, "Bad settings for that activity.")
+    if b["kind"] == "garmin":
+        params = {"minutes": max(0, min(int(float(params.get("minutes") or 0)), 600)),
+                  "km": max(0.0, min(float(params.get("km") or 0), 500.0)),
+                  "activity_type": re.sub(r"[^a-z_]", "", str(params.get("activity_type") or "").lower())[:40],
+                  "single": bool(params.get("single"))}
+        if not params["minutes"] and not params["km"]:
+            raise HTTPError(400, "Give the Garmin activity a number of minutes, kilometres, or both.")
     if b["kind"] == "timer":
         if params.get("screenshot") not in actions.SCREENSHOT_MODES:
             params["screenshot"] = "off"
@@ -653,7 +668,7 @@ def api_settings_save(h, m):
             value = max(1, min(int(value), 14))
         if key == "event_minimum_activity":
             value = int(value) if value else None
-        if key in ("claude_api_key", "bw_key") and value == "":
+        if key in ("claude_api_key", "bw_key", "garmin_api_key") and value == "":
             continue  # empty field = keep the stored secret
         if key == "claude_api_key":
             db.set_setting("claude_status", {})  # a new key: try again
@@ -665,6 +680,15 @@ def api_settings_save(h, m):
             value = {"enabled": bool((value or {}).get("enabled")), "step": 5, "after": 7, "max": 120}
         if key == "offline_days":
             value = "missed" if value == "missed" else "pause"
+        if key == "garmin_api_key":
+            value = str(value).strip()
+            fitness._token.update(value=None, exp=0.0)
+        if key == "fitness_goal":  # from next Monday
+            fitness.set_goal(value or {})
+            continue
+        if key == "fitness_rewards":  # from the next day
+            fitness.set_rewards(value or {})
+            continue
         if key == "playtime":  # from the next day; play.set_mode keeps today's mode
             play.set_mode(bool((value or {}).get("on")) if isinstance(value, dict) else bool(value))
             continue
@@ -703,6 +727,29 @@ def _set_site_param(site, key, value):
 def api_clear_key(h, m):
     db.set_setting("claude_api_key", "")
     return settings_view()
+
+
+@route("POST", r"/api/settings/clear_garmin_key")
+def api_clear_garmin_key(h, m):
+    db.set_setting("garmin_api_key", "")
+    fitness._token.update(value=None, exp=0.0)
+    return settings_view()
+
+
+@route("POST", r"/api/garmin/test")
+def api_garmin_test(h, m):
+    return fitness.test_key()
+
+
+@route("POST", r"/api/garmin/sync")
+def api_garmin_sync(h, m):
+    fitness.auto_sync(force=True)
+    return fitness.week_view()
+
+
+@route("GET", r"/api/fitness")
+def api_fitness(h, m):
+    return fitness.week_view()
 
 
 @route("GET", r"/api/anki/decks")
@@ -995,7 +1042,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HTTPError(404, "Not found.")
         except HTTPError as e:
             self.send_json({"error": e.message}, e.status)
-        except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError,
+        except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError, fitness.FitnessError,
                 verify_boekenwurm.BWError, events.EventError, pto.PTOError, grammar.GrammarError,
                 ical.ICalError, oefenen.OefenError, ValueError) as e:
             self.send_json({"error": str(e)}, 400)
