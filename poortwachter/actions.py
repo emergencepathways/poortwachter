@@ -48,16 +48,8 @@ def check(task_id):
         res = verify_boekenwurm.check_reading(p, t["day"], since=since)
     elif t["kind"] == "bw_reading":
         res = verify_boekenwurm.check_reading(p, t["day"])
-    elif t["kind"] == "garmin":
-        since = None
-        if t.get("round"):  # a play-time round: only activities recorded after it appeared
-            since = t["progress"].get("since")
-            if since is None:
-                since = reading_baseline(task_id)
-                if since is None:
-                    raise ActionError("Garmin can't be reached right now, so this round's activity can't start yet. "
-                                      "Try again in a minute, or swap it for another activity.")
-        res = fitness.check_task(p, t["day"], since=since)
+    elif t["kind"] == "garmin":  # exercise: its own lock (never in study rounds)
+        res = fitness.check_task(p, t["day"])
         res.pop("ids", None)
     elif t["kind"] == "bw_cards":
         res = verify_boekenwurm.check_cards(p, t["day"])
@@ -80,17 +72,10 @@ def reading_baseline(task_id):
     baseline, or None when Boekenwurm can't be asked (then the first successful check sets it, which can only
     make the task stricter, never easier)."""
     t = roster.task(task_id)
-    if not t or t["kind"] not in ("bw_reading", "garmin") or not t.get("round"):
+    if not t or t["kind"] != "bw_reading" or not t.get("round"):
         return None
     prog = t["progress"]
     if prog.get("since") is not None:
-        return prog["since"]
-    if t["kind"] == "garmin":  # Garmin: the activities already there don't count for the round
-        res = fitness.check_task(t["params"], t["day"])
-        if "ids" not in res or not fitness.synced_after(t["day"], time.time() - 120):
-            return None
-        prog["since"] = {"ids": res["ids"]}
-        roster.save_progress(task_id, prog)
         return prog["since"]
     res = verify_boekenwurm.check_reading(t["params"], t["day"])
     if "totals" not in res:
@@ -357,7 +342,7 @@ def replacements(task_id):
         raise ActionError("No such task.")
     on_day = {x["activity_id"] for x in roster.tasks_for(t["day"])}
     acts = [a for a in roster.activities(enabled_only=True)
-            if a["kind"] != "textbook" and a["id"] not in on_day]
+            if a["kind"] not in ("textbook", "garmin") and a["id"] not in on_day]
     close = [a for a in acts if a["est_min"] >= t["est_min"] - 5]
     return close or acts
 

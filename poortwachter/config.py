@@ -34,6 +34,7 @@ CATEGORIES = [
     ("textbook", "Textbook"),
     ("writing", "Writing"),
     ("listening", "Listening"),
+    ("exercise", "Exercise"),  # Garmin activity: its own lock, never part of the study time
     ("other", "Other"),
 ]
 

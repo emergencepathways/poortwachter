@@ -187,15 +187,22 @@ class Watchdog(threading.Thread):
             self.stop.wait(SCAN_EVERY)
 
     def pace(self, user, day):
-        """Once a day after 12:00: a nudge when the weekly activity goal is falling behind its pace, so it doesn't all
-        land on Sunday."""
-        if self.pace_warned == day or time.localtime().tm_hour < 12:
+        """Once a day from 09:00: the activity reminder (minutes a day still needed with one rest day, whether the rest
+        day is used, a warning when behind), with today's weather suggestion. Also before the goal starts."""
+        if self.pace_warned == day or time.localtime().tm_hour < 9:
             return
         self.pace_warned = day
-        msg = fitness.pace_warning(day)
-        if msg:
-            run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "normal", "-i", "dialog-information",
-                               "Activity goal: behind this week", msg])
+        r = fitness.reminder(day)
+        if not r:
+            return
+        title, body = r
+        try:
+            from . import weather
+            extra = weather.line(weather.suggest())
+        except Exception:  # noqa: BLE001 — the reminder goes out without the weather
+            extra = ""
+        run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "normal", "-i", "dialog-information",
+                           title, (body + (" " + extra if extra else ""))[:600]])
 
     def tick(self, user, uid, conf):
         # Automatic checks (Anki/Boekenwurm) every 3 minutes, so finishing your

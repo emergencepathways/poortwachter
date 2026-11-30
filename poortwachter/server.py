@@ -17,7 +17,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (__version__, actions, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
-               speech,
+               speech, weather,
                textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
@@ -31,7 +31,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "category_caps", "event_minimum_activity", "plan_days_ahead", "bw_site", "languagetool",
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
             "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
-            "garmin_api_key", "fitness_goal", "fitness_rewards"}
+            "garmin_api_key", "fitness_goal", "fitness_rewards", "weather"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -69,7 +69,7 @@ def day_view(day):
         for t in tasks:
             if t["kind"] == "textbook" and t["status"] != "done":
                 t["blocked"] = actions.blocked(t["id"])
-    counting = [t for t in tasks if t["counts"]]
+    counting = [t for t in tasks if t["counts"] and t["kind"] != "garmin"]  # study time; exercise is separate
     cat_minutes = {}
     for t in counting:
         if t["source"] != "event" and t["kind"] != "mystery":
@@ -129,6 +129,7 @@ def settings_view():
         "garmin_key_set": fitness.key_set(),
         "garmin_last_sync": db.get_setting("garmin_last_sync") or {},
         "fitness_goal": fitness.goal_view(),
+        "weather": weather.setting(),
         "fitness_rewards": {"today": fitness.rewards_setting(roster.today()),
                             "tomorrow": fitness.rewards_setting(roster.tomorrow())},
         "textbook_hardcore": db.get_setting("textbook_hardcore"),
@@ -587,6 +588,7 @@ def _clean_activity(b):
     if not isinstance(params, dict):
         raise HTTPError(400, "Bad settings for that activity.")
     if b["kind"] == "garmin":
+        b["category"] = "exercise"  # its own lock, outside the study time
         params = {"minutes": max(0, min(int(float(params.get("minutes") or 0)), 600)),
                   "km": max(0.0, min(float(params.get("km") or 0), 500.0)),
                   "activity_type": re.sub(r"[^a-z_]", "", str(params.get("activity_type") or "").lower())[:40],
@@ -686,6 +688,9 @@ def api_settings_save(h, m):
         if key == "fitness_goal":  # from next Monday
             fitness.set_goal(value or {})
             continue
+        if key == "weather":
+            value = weather.clean(value or {})
+            db.set_setting("weather_cache", {})
         if key == "fitness_rewards":  # from the next day
             fitness.set_rewards(value or {})
             continue
@@ -745,6 +750,11 @@ def api_garmin_test(h, m):
 def api_garmin_sync(h, m):
     fitness.auto_sync(force=True)
     return fitness.week_view()
+
+
+@route("GET", r"/api/weather")
+def api_weather(h, m):
+    return weather.suggest() or {}
 
 
 @route("GET", r"/api/fitness")
@@ -1043,6 +1053,7 @@ class Handler(BaseHTTPRequestHandler):
         except HTTPError as e:
             self.send_json({"error": e.message}, e.status)
         except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError, fitness.FitnessError,
+                weather.WeatherError,
                 verify_boekenwurm.BWError, events.EventError, pto.PTOError, grammar.GrammarError,
                 ical.ICalError, oefenen.OefenError, ValueError) as e:
             self.send_json({"error": str(e)}, 400)

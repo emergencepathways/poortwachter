@@ -29,7 +29,8 @@ PLAY_SECONDS = 3600
 ALERTS = (30, 15, 5)        # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
 DAY_TOTAL_KINDS = {"anki", "bw_cards", "bw_diary"}
-ONE_PER_ROUND = {"bw_reading", "garmin"}  # counted from a baseline; two in one round would count the same work twice
+NOT_STUDY = {"garmin"}  # exercise is its own lock: it never stands in for study time in a round
+ONE_PER_ROUND = {"bw_reading"}  # counted from a baseline; two in one round would count the same work twice
 
 
 class PlayError(Exception):
@@ -94,11 +95,9 @@ def _grant(day, rnd):
 
 def _pool():
     from . import verify_boekenwurm
-    from . import fitness
-    bw, garmin = verify_boekenwurm.connected(), fitness.key_set()
+    bw = verify_boekenwurm.connected()
     return [a for a in (roster._with_minutes(x) for x in roster.activities(enabled_only=True))
-            if a["kind"] not in DAY_TOTAL_KINDS and (bw or a["kind"] != "bw_reading")
-            and (garmin or a["kind"] != "garmin")]
+            if a["kind"] not in DAY_TOTAL_KINDS | NOT_STUDY and (bw or a["kind"] != "bw_reading")]
 
 
 def _start_baselines(day, rnd):
@@ -246,6 +245,8 @@ def _activity(activity_id):
     a = roster.activity(int(activity_id))
     if not a or not a["enabled"]:
         raise PlayError("No such activity.")
+    if a["kind"] in NOT_STUDY:
+        raise PlayError("Exercise is its own lock, separate from study time, so it can't be part of a study round.")
     if a["kind"] in DAY_TOTAL_KINDS:
         raise PlayError("Anki and Boekenwurm cards and diary count what you did all day, so they can't be part of "
                         "a round.")

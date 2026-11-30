@@ -8,10 +8,10 @@ const S = { state: null, activities: [], settings: null, books: null, view: 'tod
 
 const CAT_LABEL = {
   flashcards: 'Flashcards', reading: 'Reading', speaking: 'Speaking', textbook: 'Textbook',
-  writing: 'Writing', listening: 'Listening', other: 'Other', mystery: 'Mystery',
+  writing: 'Writing', listening: 'Listening', exercise: 'Exercise', other: 'Other', mystery: 'Mystery',
 };
 const CAT_ICON = {
-  flashcards: '🃏', reading: '📖', speaking: '🗣️', textbook: '📘', writing: '✍️', listening: '🎧', other: '•', mystery: '❓',
+  flashcards: '🃏', reading: '📖', speaking: '🗣️', textbook: '📘', writing: '✍️', listening: '🎧', exercise: '🏃', other: '•', mystery: '❓',
 };
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DUTCH_DAYS = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
@@ -131,9 +131,13 @@ function renderLock() {
   } else if (L.unlocked) {
     icon = '🎮'; title = 'Steam is unlocked. Goed gedaan!';
     sub = `All ${L.total} tasks done. Veel plezier! Resets at ${reset}.`;
+  } else if (L.study_done && L.exercise && L.exercise.done < L.exercise.total) {
+    icon = '🏃'; title = 'Study done. Steam is locked until you\'ve moved';
+    sub = `Exercise is its own lock: ${L.exercise.total - L.exercise.done} Garmin activit${L.exercise.total - L.exercise.done === 1 ? 'y' : 'ies'} to go. Sync your watch once you're done.`;
+    pct = Math.round((L.exercise.done / L.exercise.total) * 100);
   } else {
     icon = '🔒'; title = `Steam is locked: ${L.total - L.done} task${L.total - L.done === 1 ? '' : 's'} to go`;
-    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left · resets at ${reset}${P.phase === 'study' ? ' · then 1 hour of play (play-time mode)' : ''}`;
+    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left${L.exercise && L.exercise.total ? ` · exercise ${L.exercise.done}/${L.exercise.total} (its own lock)` : ''} · resets at ${reset}${P.phase === 'study' ? ' · then 1 hour of play (play-time mode)' : ''}`;
   }
   $('#lockbar').innerHTML = `
     <div class="lockcard ${L.unlocked ? 'unlocked' : 'locked'} ${extra}">
@@ -201,14 +205,15 @@ function taskCard(t, { planner = false } = {}) {
 async function viewToday() {
   await loadState();
   const D = S.state.today;
-  const gating = D.tasks.filter((t) => t.counts);
+  const gating = D.tasks.filter((t) => t.counts && t.kind !== 'garmin');
+  const moves = D.tasks.filter((t) => t.counts && t.kind === 'garmin');
   const bonus = D.tasks.filter((t) => !t.counts && !t.round);
   const P = S.state.lock.play || {};
   const rounds = {};
   D.tasks.filter((t) => t.round).forEach((t) => { (rounds[t.round] = rounds[t.round] || []).push(t); });
   const editRound = P.phase === 'study' && P.round ? P.round : 0;
   const todo = gating.filter((t) => t.status !== 'done');
-  const allDone = gating.length && !todo.length;
+  const allDone = gating.length && !todo.length && moves.every((t) => t.status === 'done');
   $('#view').innerHTML = `
     <div class="section-title">
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
@@ -218,8 +223,10 @@ async function viewToday() {
     ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
     ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
     ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
-    <div class="section-title"><h2>Before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
-    ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">Nothing planned today, so Steam is open.</div>'}
+    <div class="section-title"><h2>Study before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
+    ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">No study planned today.</div>'}
+    ${moves.length ? `<div class="section-title"><h2>🏃 Exercise: its own lock</h2><span class="muted">${moves.filter((t) => t.status === 'done').length}/${moves.length} done · not part of the study time</span></div>
+    <div class="tasks">${moves.map((t) => taskCard(t)).join('')}</div>` : ''}
     <div class="section-title"><h2>Bonus practice</h2><span class="muted">doesn't affect Steam</span></div>
     ${bonus.length ? `<div class="tasks">${bonus.map((t) => taskCard(t)).join('')}</div>` : ''}
     <div class="card" style="margin-top:14px">
@@ -234,6 +241,7 @@ async function viewToday() {
   $('#bonus-act').innerHTML = S.activities.filter((a) => a.enabled).map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   $$('[data-task]').forEach((b) => b.addEventListener('click', () => openTask(+b.dataset.task)));
   if (editRound) await wireRound();
+  if ($('#wx')) loadWeather();
   $('#add-bonus').onclick = (e) => guard(async () => { await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value, bonus: true }); viewToday(); }, e.target);
   $('#add-today').onclick = (e) => guard(async () => {
     if (!confirm('Add this to today\'s required tasks? It will have to be done before Steam opens.')) return;
@@ -242,25 +250,44 @@ async function viewToday() {
   }, e.target);
 }
 
-// -- Garmin activity this week (weekly goal, pace, minutes a day still needed)
+// -- Garmin activity this week (weekly goal, daily cap, pace, minutes a day still needed) + weather suggestion
+const WDAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 function activityCard(F) {
   const g = F.goal;
   const days = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-  const max = Math.max(30, ...F.per_day.map((d) => d.minutes));
+  const max = Math.max(g.daily_cap || 30, ...F.per_day.map((d) => d.minutes));
   const today = S.state.today.day;
-  const bars = F.per_day.map((d, i) => `<div class="fbar ${d.day === today ? 'today' : ''} ${d.day > today ? 'future' : ''}" title="${esc(d.day)}: ${d.minutes} min"><i style="height:${Math.round((d.minutes / max) * 100)}%"></i><span>${days[i]}</span><b>${d.day <= today ? d.minutes : ''}</b></div>`).join('');
+  const bars = F.per_day.map((d, i) => `<div class="fbar ${d.day === today ? 'today' : ''} ${d.future ? 'future' : ''}" title="${esc(d.day)}: ${d.minutes} min${d.paid ? `, ${d.paid} made up last week` : ''}${g.on ? `, ${d.counted} counted` : ''}">
+      <i style="height:${Math.round((d.minutes / max) * 100)}%">${d.paid ? `<u style="height:${Math.round((d.paid / Math.max(d.minutes, 1)) * 100)}%"></u>` : ''}</i>
+      <span>${days[i]}</span><b>${d.future ? '' : d.minutes}</b></div>`).join('');
+  const rest = F.rest_taken ? `You've had your rest day (${WDAY[new Date(F.rest_day + 'T12:00').getDay() === 0 ? 6 : new Date(F.rest_day + 'T12:00').getDay() - 1]}).` : 'Your rest day is still free.';
   let line;
-  if (!g.on) line = `<p class="muted">${F.total} activity minutes this week · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Settings → Garmin.</p>`;
-  else if (F.remaining <= 0) line = `<p class="ok">✓ Weekly goal reached: ${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
-  else line = `<p><b>${F.total} of ${g.minutes} minutes</b> this week. To make it: about <b>${F.need_per_day} min a day</b> for the next ${F.active_days_left} day${F.active_days_left === 1 ? '' : 's'}${F.rest_taken ? ' (you\'ve had your rest day)' : ', keeping one rest day'}.</p>
-    <p class="muted">Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
-  const warn = F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: catching up on Sunday is hard.</div>` : '';
-  const owed = F.ledger && F.ledger.left ? `<div class="card err" style="margin:8px 0 0">Last week fell short: ${F.ledger.left} more minutes open Steam (${F.ledger.paid}/${F.ledger.owed} made up). They don't count toward this week.</div>` : '';
+  if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Settings → Garmin.</p>`;
+  else if (F.remaining <= 0) line = `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
+  else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. About <b>${F.need_per_day} min a day</b> for the next ${F.active_days_left} day${F.active_days_left === 1 ? '' : 's'}. ${rest}</p>
+    <p class="muted">At most ${g.daily_cap} minutes count per day, so the week takes at least ${Math.ceil(g.minutes / g.daily_cap)} active days. Today counts ${F.today_counted}/${g.daily_cap}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
+  const warn = !F.reachable && g.on && F.remaining > 0 ? `<div class="card err" style="margin:8px 0 0">With at most ${g.daily_cap} minutes a day, ${g.minutes} is out of reach this week. Do what you can: the rest will be owed next week.</div>`
+    : F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: Sunday can only count ${g.daily_cap}.</div>` : '';
+  const L = S.state.lock.fitness;
+  const owed = L && L.reason === 'owed' ? `<div class="card err" style="margin:8px 0 0">${esc(L.message)}</div>` : '';
   const sync = F.sync_error ? `<p class="hint err">Garmin: ${esc(F.sync_error)}</p>` : (F.last_sync ? `<p class="hint">Synced with Garmin at ${new Date(F.last_sync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Sync your watch in the Garmin Connect app to update.</p>` : '');
   return `<div class="card activity">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
     ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
-    <div class="fbars">${bars}</div>${line}${warn}${owed}${sync}</div>`;
+    <div class="fbars-wrap"><div class="fbars">${bars}</div></div>${line}${warn}${owed}
+    <div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div>${sync}</div>`;
+}
+
+async function loadWeather() {
+  let w;
+  try { w = await api('/api/weather'); } catch (e) { $('#wx').innerHTML = `<p class="hint">Weather: ${esc(e.message)}</p>`; return; }
+  if (!w || !w.place) { $('#wx').innerHTML = ''; return; }
+  const b = w.best;
+  const others = (w.options || []).slice(1, 4).map((o) => `${esc(o.name)}${o.indoor ? '' : ' ' + o.windows.map((x) => `${x.from}–${x.to}`).join(', ')}`).join(' · ');
+  $('#wx').innerHTML = `<h3 style="margin:10px 0 4px">${b ? `Suggestion: ${esc(b.name)}${b.indoor ? '' : ` <span class="muted">${b.windows.map((x) => `${x.from}–${x.to}`).join(', ')}</span>`}` : 'No suggestion today'}</h3>
+    <p class="muted" style="margin:0">${esc(w.place)}${w.day !== S.state.today.day ? ' (tomorrow)' : ''}: ${esc(b && !b.indoor ? b.why : w.now)}</p>
+    ${others ? `<p class="hint" style="margin:4px 0 0">Also possible: ${others}</p>` : ''}
+    <p class="hint" style="margin:4px 0 0">Weather and waves: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Your preferences are in Settings → Weather.</p>`;
 }
 
 // -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)
@@ -1554,6 +1581,8 @@ async function viewSettings() {
           <h3>Weekly goal</h3>
           <label class="inline"><input type="checkbox" id="fg-on" ${s.fitness_goal.next_week.on ? 'checked' : ''}> Weekly activity goal</label>
           <div class="row"><input type="number" id="fg-min" min="10" max="2000" step="10" value="${s.fitness_goal.next_week.minutes}" style="max-width:110px"><span class="muted">minutes, Monday to Sunday</span></div>
+          <div class="row"><input type="number" id="fg-cap" min="5" max="1995" step="5" value="${s.fitness_goal.next_week.daily_cap}" style="max-width:110px"><span class="muted">minutes at most count per day</span></div>
+          <p class="hint">So you move on several days: with ${s.fitness_goal.next_week.daily_cap} a day, ${s.fitness_goal.next_week.minutes} takes at least ${Math.ceil(s.fitness_goal.next_week.minutes / s.fitness_goal.next_week.daily_cap)} days. The week can never be done in one day (at most ${s.fitness_goal.next_week.minutes - s.fitness_goal.carry_min} a day), and a missed week can't be made up in one day either: at least ${s.fitness_goal.carry_min} minutes always wait for the next day.</p>
           <label for="fg-metric">What counts</label>
           <select id="fg-metric"><option value="activities" ${s.fitness_goal.next_week.metric !== 'intensity' ? 'selected' : ''}>Minutes of recorded activities</option><option value="intensity" ${s.fitness_goal.next_week.metric === 'intensity' ? 'selected' : ''}>Garmin's intensity minutes (vigorous counts double)</option></select>
           <label class="inline" style="margin-top:8px"><input type="checkbox" id="fg-lock" ${s.fitness_goal.next_week.lock ? 'checked' : ''}> A missed week locks Steam until the missing minutes are made up</label>
@@ -1565,6 +1594,16 @@ async function viewSettings() {
           <div class="row"><input type="number" id="fr-cap" min="0" max="240" step="5" value="${s.fitness_rewards.tomorrow.cap}" style="max-width:90px"><span class="muted">at most this many play minutes a day</span></div>
           <p class="hint">For example 0.5 and 30: an hour's run adds 30 minutes once your hour of play runs out. Only once the day's study is done. Changes start tomorrow.</p>
           <div class="row"><button id="fg-save">Save goal &amp; rewards</button></div>
+        </div>
+        <div class="card">
+          <h2>Weather</h2>
+          <p class="muted">Suggests an activity for today from the forecast at your spot (air and water temperature, wind, rain, waves), using your preferences, top first. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (free, no account).</p>
+          <label class="inline"><input type="checkbox" id="wx-on" ${s.weather.on ? 'checked' : ''}> Show suggestions</label>
+          <div class="row"><input type="text" id="wx-place" value="${esc(s.weather.place)}" style="max-width:180px" aria-label="Place"><input id="wx-lat" type="number" step="0.0001" value="${s.weather.lat}" style="max-width:120px" aria-label="Latitude"><input id="wx-lon" type="number" step="0.0001" value="${s.weather.lon}" style="max-width:120px" aria-label="Longitude"></div>
+          <div class="wxprefs"><table><thead><tr><th>Activity</th><th title="Garmin activity type">Type</th><th>°C min</th><th>°C max</th><th title="km/h">Wind max</th><th title="mm per hour">Rain max</th><th title="metres">Waves min</th><th>Waves max</th><th title="seconds">Period min</th><th title="°C">Water min</th><th>Indoor</th></tr></thead>
+          <tbody>${[...s.weather.prefs, {}, {}].map((p, i) => `<tr data-pref="${i}"><td><input type="text" data-k="name" value="${esc(p.name || '')}" placeholder="${i >= s.weather.prefs.length ? 'Add…' : ''}"></td><td><input type="text" data-k="type" value="${esc(p.type || '')}"></td>${['min_temp', 'max_temp', 'max_wind', 'max_rain', 'min_wave', 'max_wave', 'min_period', 'min_water'].map((k) => `<td><input data-k="${k}" type="number" step="0.1" value="${p[k] ?? ''}"></td>`).join('')}<td><input data-k="indoor" type="checkbox" ${p.indoor ? 'checked' : ''}></td></tr>`).join('')}</tbody></table></div>
+          <p class="hint">Top row first: the first activity that fits for an hour or more today is suggested. Leave a box empty for "doesn't matter". Clear a name to remove a row. Waves and water only apply where you fill them in (for surfing).</p>
+          <div class="row"><button id="wx-save">Save weather</button></div>
         </div>
         <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
@@ -1681,9 +1720,18 @@ async function viewSettings() {
   if ($('#g-test')) $('#g-test').onclick = (e) => guard(async () => { const r = await post('/api/garmin/test'); toast(`The key works: ${r.week.total} activity minutes this week.`); viewSettings(); }, e.target);
   if ($('#g-clear')) $('#g-clear').onclick = (e) => guard(async () => { if (!confirm('Remove the Garmin key? With a weekly goal on, last week can\'t be checked without it, and Steam stays locked.')) return; await post('/api/settings/clear_garmin_key'); viewSettings(); }, e.target);
   $('#fg-save').onclick = (e) => guard(async () => {
-    await post('/api/settings', { fitness_goal: { on: $('#fg-on').checked, minutes: +$('#fg-min').value || 150, metric: $('#fg-metric').value, lock: $('#fg-lock').checked },
+    await post('/api/settings', { fitness_goal: { on: $('#fg-on').checked, minutes: +$('#fg-min').value || 150, daily_cap: +$('#fg-cap').value || 30, metric: $('#fg-metric').value, lock: $('#fg-lock').checked },
       fitness_rewards: { on: $('#fr-on').checked, ratio: +$('#fr-ratio').value || 0, cap: +$('#fr-cap').value || 0 } });
     toast('Saved. The goal starts next Monday, rewards tomorrow.'); viewSettings();
+  }, e.target);
+  $('#wx-save').onclick = (e) => guard(async () => {
+    const prefs = $$('[data-pref]').map((tr) => {
+      const o = {};
+      tr.querySelectorAll('[data-k]').forEach((el) => { o[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; });
+      return o;
+    }).filter((o) => o.name.trim());
+    await post('/api/settings', { weather: { on: $('#wx-on').checked, place: $('#wx-place').value, lat: +$('#wx-lat').value, lon: +$('#wx-lon').value, prefs } });
+    toast('Saved.'); viewSettings();
   }, e.target);
   $('#pt-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { playtime: { on: $('#pt-on').checked } });

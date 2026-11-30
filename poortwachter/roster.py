@@ -265,12 +265,14 @@ def generate_tasks(day, rng=None):
             a = acts[i]
             if a in core:
                 continue
-            if left >= a["est_min"]:
+            if a["kind"] == "garmin":  # exercise is its own lock: always on the day, never out of the study time
+                core.append(a)
+            elif left >= a["est_min"]:
                 core.append(a)
                 left -= a["est_min"]
     else:
         core = [acts[i] for i in core_ids]
-        left -= sum(a["est_min"] for a in core)
+        left -= sum(a["est_min"] for a in core if a["kind"] != "garmin")
     for a in core:
         cat_minutes[a["category"]] = cat_minutes.get(a["category"], 0) + a["est_min"]
 
@@ -280,7 +282,7 @@ def generate_tasks(day, rng=None):
         yesterday_ids = {r["activity_id"] for r in db.connect().execute(
             "SELECT activity_id FROM tasks WHERE day = ?", (prev,))}
 
-    pool = [a for a in acts.values() if a["in_pool"] and a["weight"] > 0]
+    pool = [a for a in acts.values() if a["in_pool"] and a["weight"] > 0 and a["kind"] != "garmin"]
     taken = [{"activity_id": a["id"], "category": a["category"]} for a in core]
     picked = _pick_random(left, pool, taken, yesterday_ids, rng,
                           db.get_setting("min_fill_minutes") or 8, cat_minutes)
@@ -330,7 +332,7 @@ def ensure_roster(day):
 def _category_minutes(day):
     out = {}
     for r in db.connect().execute("SELECT category, est_min FROM tasks WHERE day = ? AND counts = 1 "
-                                  "AND source != 'event'", (day,)):
+                                  "AND source != 'event' AND kind != 'garmin'", (day,)):
         out[r["category"]] = out.get(r["category"], 0) + r["est_min"]
     return out
 
@@ -349,6 +351,7 @@ def _freeze_with_carryover(day):
         if prev and not pto.is_free(day):
             unfinished = conn.execute(
                 "SELECT * FROM tasks WHERE day = ? AND counts = 1 AND status != 'done' AND source != 'event' "
+                "AND kind != 'garmin' "  # missed exercise is the weekly goal's business, not carried over
                 "ORDER BY CASE source WHEN 'carry' THEN 0 WHEN 'core' THEN 1 WHEN 'manual' THEN 2 ELSE 3 END,"
                 " position", (prev,)).fetchall()
             existing = {r["activity_id"] for r in conn.execute(
@@ -432,13 +435,16 @@ def lock_state(day=None):
     conn = db.connect()
     unlock = conn.execute("SELECT * FROM unlocks WHERE day = ?", (day,)).fetchone()
     free = pto.free_source(day)
-    rows = conn.execute("SELECT status, est_min FROM tasks WHERE day = ? AND counts = 1", (day,)).fetchall()
-    total = len(rows)
-    done = sum(1 for r in rows if r["status"] == "done")
-    minutes_left = sum(r["est_min"] for r in rows if r["status"] != "done")
+    rows = conn.execute("SELECT status, est_min, kind FROM tasks WHERE day = ? AND counts = 1", (day,)).fetchall()
+    study = [r for r in rows if r["kind"] != "garmin"]
+    moves = [r for r in rows if r["kind"] == "garmin"]  # exercise: a second lock, not part of the study time
+    total = len(study)
+    done = sum(1 for r in study if r["status"] == "done")
+    minutes_left = sum(r["est_min"] for r in study if r["status"] != "done")
+    exercise = {"total": len(moves), "done": sum(1 for r in moves if r["status"] == "done")}
     if free:
         reason = {"install": "install_day", "planned": "free_day", "emergency": "emergency_free_day"}[free]
-    elif done == total:
+    elif done == total and exercise["done"] == exercise["total"]:
         reason = "complete"
     elif unlock is not None:
         reason = "emergency"
@@ -461,6 +467,8 @@ def lock_state(day=None):
         "next_reset": next_reset().isoformat(timespec="minutes"),
         "play": play_state,
         "fitness": fit,
+        "exercise": exercise,
+        "study_done": done == total,
     }
 
 
@@ -571,7 +579,7 @@ def _pool_for(day, exclude_task=None):
     if exclude_task:
         cat_minutes[exclude_task["category"]] -= exclude_task["est_min"]
     return [a for a in (_with_minutes(x) for x in activities(enabled_only=True))
-            if a["in_pool"] and a["weight"] > 0 and a["id"] not in existing
+            if a["in_pool"] and a["weight"] > 0 and a["id"] not in existing and a["kind"] != "garmin"
             and _fits_cap(a["category"], a["est_min"], cat_minutes)]
 
 

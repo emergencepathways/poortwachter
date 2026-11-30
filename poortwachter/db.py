@@ -480,6 +480,9 @@ def _migrate(conn):
             ("Boekenwurm — diary entry", "writing", "bw_diary", "{}", 15, 0.8, 1,
              "Write a diary entry in Boekenwurm (fine on your phone). Only the fact that you wrote is shared, "
              "never the text.", time.time()))
+    # v4.9: Garmin activity is its own category (and lock), outside the study time.
+    conn.execute("UPDATE activities SET category = 'exercise' WHERE kind = 'garmin'")
+    conn.execute("UPDATE tasks SET category = 'exercise' WHERE kind = 'garmin'")
     # v4.5: the Oefenen.nl timer, added once (deleting it keeps it deleted).
     if conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] and \
             not conn.execute("SELECT 1 FROM settings WHERE key = 'oefenen_nl_added'").fetchone():

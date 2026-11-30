@@ -10,7 +10,7 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   via the Claude API), `actions.py` (how each task kind is completed), `verify_*.py` (Anki, Boekenwurm),
   `watchdog.py` (closes Steam; `Jobs` runs calendar import), `server.py` (local web app + JSON API
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
-  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
+  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
@@ -51,7 +51,11 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key
   bypasses. Pace: 6 active days (one rest day). Rewards: activity minutes × ratio (cap per day) extend play in
-  play-time mode, from the next day. A Garmin task in a play round counts only activities new since the round. The emergency key still opens the day (she
+  play-time mode, from the next day. Exercise (Garmin tasks, category exercise) is a second lock, never study time:
+  out of the budget, the pool, play rounds, replacements and carryover. At most daily_cap minutes count per day
+  (default 30, ≤ goal − 5); a missed week is made up over ≥ 2 days (pay_cap: all but CARRY_MIN=5, then any activity
+  on a later day clears the rest). Daily reminder from 09:00, also before the goal starts. Weather (weather.py):
+  Open-Meteo forecast + marine API, no key, credited in the UI; her ordered activity preferences pick the suggestion. The emergency key still opens the day (she
   may limit its uses in this mode later).
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,

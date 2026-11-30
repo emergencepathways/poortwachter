@@ -2,6 +2,26 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.9.0] - 2026-11-30
+
+### Changed
+- **Exercise is its own lock.** Garmin tasks are a separate category ("Exercise"): they never take study time from
+  the day's budget, are never drawn at random as study, can't be part of play-time rounds and aren't carried over.
+  Steam opens when the study is done *and* the exercise is done; the lock bar and the Today page show them apart.
+- **Weekly goal: at most so many minutes count per day** (Settings → Garmin, default 30), so the goal takes several
+  active days. It can never fit in one day (at most the goal minus 5). A missed week can't be made up in one day
+  either: one day makes up all but the last 5 minutes (or half of a small shortfall), and any activity on a later day
+  clears what's left. The lock message says how much more counts today and what waits for tomorrow.
+
+### Added
+- **A daily activity reminder** (from 09:00): minutes this week, about how many a day are still needed with one rest
+  day, whether the rest day is used, and a warning when behind. It starts as soon as a goal is set, as a practice run
+  until the goal begins on Monday.
+- **Weather and surf suggestions** (Settings → Weather): the forecast at your spot (Scheveningen by default) from
+  Open-Meteo, free and without an account: air and water temperature, wind, rain, wave height and period. Your list
+  of activities with the conditions you like picks today's suggestion and its best hours, shown on the Today page and
+  in the reminder.
+
 ## [4.8.0] - 2026-11-30
 
 ### Added

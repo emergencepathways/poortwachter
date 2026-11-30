@@ -21,6 +21,7 @@
   --c-writing: #8a5a1d;
   --c-listening: #2a7f62;
   --c-other: #5c6578;
+  --c-exercise: #2f7dbd;
   --c-mystery: #e8701a;
   color-scheme: light;
 }
@@ -31,7 +32,7 @@
     --good: #5fd39a; --good-soft: #1b3328; --bad: #ff8a80; --bad-soft: #3b2222;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 14px rgba(0,0,0,.25);
     --c-flashcards: #a58cf0; --c-reading: #5fb7d4; --c-speaking: #ef7b6f; --c-textbook: #8fa8ee;
-    --c-writing: #d6a35f; --c-listening: #63c9a3; --c-other: #a2aabb;
+    --c-writing: #d6a35f; --c-listening: #63c9a3; --c-exercise: #6fb3e8; --c-other: #a2aabb;
     color-scheme: dark;
   }
 }
@@ -313,3 +314,14 @@ label.btn { cursor: pointer; }
 .fbar.today i { background: var(--oranje); }
 .fbar.future i { background: transparent; }
 .fbar b { font-weight: 600; color: var(--ink, inherit); }
+.fbar i { position: relative; overflow: hidden; }
+.fbar i u { position: absolute; left: 0; right: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(0,0,0,.18) 0 4px, transparent 4px 8px); }
+.fbars-wrap { position: relative; }
+.wx { border-top: 1px solid var(--line, #e5e0d6); margin-top: 10px; }
+.wxprefs { overflow-x: auto; }
+.wxprefs table { border-collapse: collapse; font-size: .82rem; }
+.wxprefs th { text-align: left; font-weight: 600; padding: 2px 4px; white-space: nowrap; }
+.wxprefs td { padding: 2px; }
+.wxprefs input:not([type=checkbox]) { width: 64px; padding: 4px 6px; }
+.wxprefs td:first-child input { width: 120px; }
+.wxprefs td:nth-child(2) input { width: 110px; }
