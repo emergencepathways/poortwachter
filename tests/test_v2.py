@@ -76,7 +76,7 @@ class SessionTests(Base):
             self.assertEqual(len(sess), 1)
             self.assertEqual(sess[0]["est_min"], 60)
             self.assertEqual(sess[0]["time"], "19:00")
-            total = sum(t["est_min"] for t in tasks if t["counts"])
+            total = sum(t["est_min"] for t in tasks if t["counts"] and t["category"] != "exercise")
             self.assertLessEqual(total, 90 + 10)
             self.assertGreaterEqual(total, 90 - 8)
         # Not on Friday.
@@ -89,7 +89,7 @@ class SessionTests(Base):
         events.create({"kind": "library", "date": "2026-11-28", "minutes": 120, "time": "13:00",
                        "place": "Centrale Bibliotheek"})  # Saturday, budget 45
         r.rebuild("2026-11-28")
-        req = [t for t in r.tasks_for("2026-11-28") if t["counts"]]
+        req = [t for t in r.tasks_for("2026-11-28") if t["counts"] and t["category"] != "exercise"]
         self.assertEqual(sorted(t["source"] for t in req), ["core", "event"])
         self.assertEqual(next(t for t in req if t["source"] == "core")["name"], "Anki — daily reviews")
 

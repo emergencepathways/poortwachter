@@ -2,6 +2,18 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.12.0] - 2026-11-30
+
+### Added
+- **Rekken — 10 minuten**: a daily 10-minute stretching timer, on every day of the plan from tomorrow. It's
+  exercise, so its own lock: not part of the study time, and separate from the Garmin activity minutes. It comes with
+  free follow-along videos on YouTube for the knees and for long sitting (Yoga With Adriene, Tim Senesi, Sean Vigue,
+  Yoga With Bird), with a different "today's pick" each day. Edit the list in the Library (one video per line).
+
+### Changed
+- Everything in the Exercise category is its own lock (it was only Garmin tasks): outside the study budget, the
+  random pool, play-time rounds, replacements and carryover.
+
 ## [4.11.0] - 2026-11-30
 
 ### Added

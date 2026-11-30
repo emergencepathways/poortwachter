@@ -280,8 +280,8 @@ function taskCard(t, { planner = false } = {}) {
 async function viewToday() {
   await loadState();
   const D = S.state.today;
-  const gating = D.tasks.filter((t) => t.counts && t.kind !== 'garmin');
-  const moves = D.tasks.filter((t) => t.counts && t.kind === 'garmin');
+  const gating = D.tasks.filter((t) => t.counts && t.category !== 'exercise');
+  const moves = D.tasks.filter((t) => t.counts && t.category === 'exercise');
   const bonus = D.tasks.filter((t) => !t.counts && !t.round);
   const P = S.state.lock.play || {};
   const rounds = {};
@@ -552,7 +552,7 @@ function panelCheck(t) {
     <div class="card"><p>${how}</p>
       <div id="check-msg" class="muted">${esc((t.progress || {}).message || 'Not checked yet.')}</div>
       <div class="row" style="margin-top:12px"><button id="check" class="big">Check now</button>
-      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}${t.kind === 'garmin' ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Garmin settings</a>' : ''}</div>
+      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}${t.kind === 'garmin' ? '<a class="btn ghost" href="#beweging" onclick="closePanel(true)">Beweging</a>' : ''}</div>
       <p class="hint">Poortwachter also checks every few minutes in the background, so Steam opens on its own once you hit the target.</p>
     </div>`);
   const run = async (btn) => guard(async () => {
@@ -575,7 +575,12 @@ function panelTimer(t) {
   const shotMode = ['optional', 'required'].includes(p.screenshot) ? p.screenshot : 'off';
   let shot = (t.progress || {}).screenshot || '';
   const site = p.url ? `<p><a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">Open ${esc(p.site || p.url.replace(/^https?:\/\//, ''))} ↗</a> <span class="muted">The timer keeps running while you work there, as long as this panel stays open.</span></p>` : '';
-  openPanel(`${panelHead(t)}${site}
+  const vids = Array.isArray(p.videos) ? p.videos : [];
+  const pick = vids.length ? Math.floor(Date.parse(t.day + 'T12:00') / 86400000) % vids.length : -1;
+  const videos = vids.length ? `<div class="card"><h3 style="margin-top:0">Follow along</h3>
+    <ul class="vids">${vids.map((v, i) => `<li class="${i === pick ? 'pick' : ''}"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>${v.channel ? ` <span class="muted">· ${esc(v.channel)}</span>` : ''}${v.minutes ? ` <span class="chip">${v.minutes} min</span>` : ''}${i === pick ? ' <span class="chip bonus">today\'s pick</span>' : ''}${v.for ? `<div class="hint" style="margin:2px 0 0">${esc(v.for)}</div>` : ''}</li>`).join('')}</ul>
+    <p class="hint">Free on YouTube; it opens in your browser. Start the timer here first: it keeps running while this panel stays open. Go gently, and stop if something hurts.</p></div>` : '';
+  openPanel(`${panelHead(t)}${site}${videos}
     <div class="card">
       <div class="clock" id="clock">${fmtClock(Math.max(need - secs, 0))}</div>
       <div class="bar"><span id="tbar" style="width:${Math.min(100, secs / need * 100)}%"></span></div>
@@ -1392,7 +1397,7 @@ const KIND_FIELDS = {
   bw_diary: [],
   bw_cards: [['cards', 'number', 'Cards reviewed today']],
   garmin: [['minutes', 'number', 'Minutes (0 = don\'t count time)'], ['km', 'number', 'OR kilometres (0 = don\'t count distance)'], ['activity_type', 'text', 'Activity type (empty = any): running, cycling, walking, swimming, hiking, strength_training, yoga… A family like "running" includes treadmill and trail runs.'], ['single', 'checkbox', 'Must be one activity (not several added up)']],
-  timer: [['minutes', 'number', 'Minutes'], ['note_words', 'number', 'Dutch note afterwards: minimum words (0 = none)'], ['note_prompt', 'text', 'Note prompt'], ['url', 'text', 'Website to open (optional, https://…)'], ['screenshot', 'select:off,optional,required', 'Screenshot as proof']],
+  timer: [['minutes', 'number', 'Minutes'], ['note_words', 'number', 'Dutch note afterwards: minimum words (0 = none)'], ['note_prompt', 'text', 'Note prompt'], ['url', 'text', 'Website to open (optional, https://…)'], ['screenshot', 'select:off,optional,required', 'Screenshot as proof'], ['videos', 'videos', 'Videos to follow along, one per line: Title | https://link | what it\'s good for | minutes']],
   note: [['min_words', 'number', 'Minimum words'], ['prompt_set', 'select:,diary', 'Prompts: empty = the fixed prompt below; diary = one of the 20 diary prompts'], ['prompt', 'text', 'Fixed writing prompt']],
   recording: [['min_seconds', 'number', 'Minimum seconds'], ['prompt', 'text', 'Fixed prompt (empty = random from your prompt list)']],
   textbook: [['textbook_id', 'book', 'Textbook (empty = the active one)']],
@@ -1492,6 +1497,7 @@ async function editActivity(a) {
         return `<label>${esc(label)}</label><div class="decklist" data-p="${key}" data-decks="1"><span class="muted">Loading your Anki decks…</span></div>`
           + `<input type="hidden" id="decks-initial" value="${esc(JSON.stringify(have))}">`;
       }
+      if (type === 'videos') return `<label>${esc(label)}</label><textarea data-p="${key}" data-videos="1" rows="5" style="font-size:.85rem">${esc((Array.isArray(v) ? v : []).map((x) => [x.title, x.url, x.for || '', x.minutes || ''].join(' | ')).join('\n'))}</textarea>`;
       if (type === 'book') return `<label>${esc(label)}</label><select data-p="${key}" data-num="1"><option value="">Active textbook</option>${(S.books?.books || []).map((b) => `<option value="${b.id}" ${b.id === v ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`;
       return `<label>${esc(label)}</label><input type="${type}" data-p="${key}" value="${esc(v ?? '')}" ${key === 'deck' ? 'list="decklist"' : ''}>`;
     }).join('') + (kind === 'anki' ? '<datalist id="decklist"></datalist>' : '');
@@ -1511,6 +1517,11 @@ async function editActivity(a) {
     $$('[data-p]').forEach((el) => {
       const k = el.dataset.p;
       if (el.dataset.decks) { p[k] = $$('input[type=checkbox]', el).filter((c) => c.checked).map((c) => c.value); return; }
+      if (el.dataset.videos) {
+        p[k] = el.value.split('\n').map((line) => line.split('|').map((x) => x.trim())).filter((f) => f[1])
+          .map(([title, url, why, mins]) => ({ title: title || url, url, for: why || '', minutes: +mins || 0 }));
+        return;
+      }
       if (el.type === 'checkbox') p[k] = el.checked;
       else if (el.type === 'number' || el.dataset.num) p[k] = el.value === '' ? null : +el.value;
       else p[k] = el.value;

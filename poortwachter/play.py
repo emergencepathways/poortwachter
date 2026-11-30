@@ -97,7 +97,8 @@ def _pool():
     from . import verify_boekenwurm
     bw = verify_boekenwurm.connected()
     return [a for a in (roster._with_minutes(x) for x in roster.activities(enabled_only=True))
-            if a["kind"] not in DAY_TOTAL_KINDS | NOT_STUDY and (bw or a["kind"] != "bw_reading")]
+            if a["kind"] not in DAY_TOTAL_KINDS | NOT_STUDY and a["category"] != "exercise"
+            and (bw or a["kind"] != "bw_reading")]
 
 
 def _start_baselines(day, rnd):
@@ -245,7 +246,7 @@ def _activity(activity_id):
     a = roster.activity(int(activity_id))
     if not a or not a["enabled"]:
         raise PlayError("No such activity.")
-    if a["kind"] in NOT_STUDY:
+    if a["kind"] in NOT_STUDY or a["category"] == "exercise":
         raise PlayError("Exercise is its own lock, separate from study time, so it can't be part of a study round.")
     if a["kind"] in DAY_TOTAL_KINDS:
         raise PlayError("Anki and Boekenwurm cards and diary count what you did all day, so they can't be part of "

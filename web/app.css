@@ -335,3 +335,8 @@ fieldset.pref legend input { width: 180px; font-weight: 600; }
 .pref-grid input[type=number], .pref-grid input[type=text] { width: 100%; }
 .pref-grid .dirs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: .85rem; }
 .pref-grid .dirs > span { color: var(--muted); font-size: .8rem; margin-right: 4px; }
+
+/* follow-along videos */
+ul.vids { list-style: none; padding: 0; margin: 0; }
+ul.vids li { padding: 8px 10px; border-radius: 8px; margin-bottom: 4px; }
+ul.vids li.pick { background: var(--paper-2, rgba(0,0,0,.04)); border-left: 4px solid var(--oranje); }

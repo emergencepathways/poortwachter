@@ -238,6 +238,33 @@ SPEAKING_PROMPTS = [
     "Je bent in een winkel en iets is kapot. Wat zeg je?",
 ]
 
+# Daily stretching: a 10-minute timer, exercise (its own lock, never study time) and separate from the Garmin activity
+# minutes. Free follow-along videos for knees and long sitting; links checked on 2026-11-30 (a search where the exact
+# address couldn't be confirmed).
+STRETCH_VIDEOS = [
+    {"title": "Yoga for People Who Sit All Day", "channel": "Yoga With Adriene", "minutes": 9,
+     "url": "https://youtu.be/a-sZbOfau6c", "for": "long sitting · standing, no mat needed"},
+    {"title": "10-minute standing knee routine", "channel": "Tim Senesi", "minutes": 10,
+     "url": "https://www.youtube.com/watch?v=D7WZ9ZROId0", "for": "knees · standing, no floor work"},
+    {"title": "Hip Mobility - Open Your Hips", "channel": "Yoga With Adriene", "minutes": 13,
+     "url": "https://www.youtube.com/results?search_query=Yoga+With+Adriene+Hip+Mobility+Open+Your+Hips+13+Min",
+     "for": "tight hips from sitting · pad your knees with a blanket"},
+    {"title": "Unlock Tight Hips! 12-Minute Yoga Stretches", "channel": "Sean Vigue Fitness", "minutes": 12,
+     "url": "https://www.youtube.com/results?search_query=Sean+Vigue+Unlock+Tight+Hips+12-Minute+Yoga+Stretches",
+     "for": "hips and lower back after sitting"},
+    {"title": "10-minute daily full-body stretch", "channel": "Yoga With Bird", "minutes": 10,
+     "url": "https://www.youtube.com/results?search_query=Yoga+With+Bird+10+minute+daily+stretch",
+     "for": "whole body after a day at the desk"},
+    {"title": "Yoga for Sensitive Knees (longer)", "channel": "Yoga With Adriene", "minutes": 30,
+     "url": "https://youtu.be/VfSlEgg4ApE", "for": "knees · no pressure on the knees; do the first 10 minutes"},
+]
+STRETCH = (
+    "Rekken — 10 minuten", "exercise", "timer",
+    {"minutes": 10, "note_words": 0, "note_prompt": "", "url": "", "screenshot": "off", "videos": STRETCH_VIDEOS},
+    10, 1.0, 0,
+    "Ten minutes of stretching or gentle yoga, for the knees and for long sitting. Pick a video to follow along. "
+    "Its own lock, like exercise: not part of your study time or your activity minutes.")
+
 # Oefenen.nl has no API for learners, so it is a timer task; a screenshot of the results can be asked as proof
 # (setting oefenen_nl_screenshot: off / optional / required).
 OEFENEN_NL = (
@@ -323,10 +350,13 @@ def recommended_plan(conn=None):
                          (kind,)).fetchone()
         return r["id"] if r else None
     anki, cards, book, reading, diary = (first(k) for k in ("anki", "bw_cards", "textbook", "bw_reading", "bw_diary"))
+    r = conn.execute("SELECT id FROM activities WHERE name = ? AND enabled = 1 ORDER BY id LIMIT 1",
+                     (STRETCH[0],)).fetchone()
+    stretch = r["id"] if r else None
     schedule = {}
     for wd in range(7):
         review = cards if wd in (2, 5) and cards else anki
-        core = [review] + ([book] if wd < 5 else []) + [reading]
+        core = [review] + ([book] if wd < 5 else []) + [reading] + [stretch]
         schedule[str(wd)] = {"budget": 45 if wd >= 5 else 90, "mystery": 0.0, "core": [i for i in core if i]}
     return schedule, [diary] if diary else []
 
@@ -421,8 +451,9 @@ def _migrate_plan(conn):
         return
     sched = get_setting("schedule") or {}
     anki = conn.execute("SELECT id FROM activities WHERE kind = 'anki' ORDER BY id LIMIT 1").fetchone()
+    stretch = {r["id"] for r in conn.execute("SELECT id FROM activities WHERE name = ?", (STRETCH[0],))}
     untouched = anki and all(
-        (sched.get(str(wd)) or {}).get("core") == [anki["id"]]
+        [i for i in ((sched.get(str(wd)) or {}).get("core") or []) if i not in stretch] == [anki["id"]]
         and (sched.get(str(wd)) or {}).get("budget") == (45 if wd >= 5 else 90) for wd in range(7))
     for r in conn.execute("SELECT id, params, est_min FROM activities WHERE kind = 'bw_cards'").fetchall():
         p = json.loads(r["params"])
@@ -480,6 +511,21 @@ def _migrate(conn):
             ("Boekenwurm — diary entry", "writing", "bw_diary", "{}", 15, 0.8, 1,
              "Write a diary entry in Boekenwurm (fine on your phone). Only the fact that you wrote is shared, "
              "never the text.", time.time()))
+    # v4.12: daily stretching, added once (deleting it keeps it deleted) and put on every day of the plan.
+    if conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] and \
+            not conn.execute("SELECT 1 FROM settings WHERE key = 'stretch_added'").fetchone():
+        name, cat, kind, params, est, weight, pool, desc = STRETCH
+        aid = conn.execute(
+            "INSERT INTO activities (name, category, kind, params, est_min, weight, in_pool, description, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", (name, cat, kind, json.dumps(params), est, weight, pool, desc,
+                                             time.time())).lastrowid
+        row = conn.execute("SELECT value FROM settings WHERE key = 'schedule'").fetchone()
+        sched = json.loads(row["value"]) if row else _default_schedule()
+        for wd in sched:
+            sched[wd]["core"] = sched[wd].get("core", []) + [aid]
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schedule', ?)", (json.dumps(sched),))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('stretch_added', 'true')")
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_pending', 'true')")
     # v4.9: Garmin activity is its own category (and lock), outside the study time.
     conn.execute("UPDATE activities SET category = 'exercise' WHERE kind = 'garmin'")
     conn.execute("UPDATE tasks SET category = 'exercise' WHERE kind = 'garmin'")

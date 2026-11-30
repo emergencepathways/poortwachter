@@ -66,8 +66,8 @@ class RosterTests(Base):
     def test_generation_fills_budget_with_variety(self):
         r = self.roster
         for _ in range(40):
-            tasks = r.generate_tasks("2026-12-02")  # Wednesday, 90 min
-            total = sum(t["est_min"] for t in tasks)
+            tasks = [t for t in r.generate_tasks("2026-12-02") if t["category"] != "exercise"]  # Wednesday, 90 min
+            total = sum(t["est_min"] for t in tasks)  # study time; exercise (stretching) is its own lock
             self.assertGreaterEqual(total, 90 - 8, tasks)
             self.assertLessEqual(total, 90 + 10)
             self.assertEqual(tasks[0]["source"], "core")
@@ -75,7 +75,7 @@ class RosterTests(Base):
             self.assertEqual(len(ids), len(set(ids)), "no activity twice in a day")
             cats = [t["category"] for t in tasks]
             self.assertGreaterEqual(len(set(cats)), 3)
-        weekend = r.generate_tasks("2026-12-05")  # Saturday, 45 min
+        weekend = [t for t in r.generate_tasks("2026-12-05") if t["category"] != "exercise"]  # Saturday, 45 min
         self.assertLessEqual(sum(t["est_min"] for t in weekend), 55)
 
     def test_honor_tasks_not_drawn_randomly(self):
@@ -206,7 +206,7 @@ class CheckTests(Base):
 
     def _task_of_kind(self, kind):
         r = self.roster
-        aid = next(a["id"] for a in r.activities() if a["kind"] == kind)
+        aid = next(a["id"] for a in r.activities() if a["kind"] == kind and a["category"] != "exercise")
         return r.add_task(r.today(), aid)
 
     def test_timer_only_counts_covered_time(self):

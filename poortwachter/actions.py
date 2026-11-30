@@ -342,7 +342,7 @@ def replacements(task_id):
         raise ActionError("No such task.")
     on_day = {x["activity_id"] for x in roster.tasks_for(t["day"])}
     acts = [a for a in roster.activities(enabled_only=True)
-            if a["kind"] not in ("textbook", "garmin") and a["id"] not in on_day]
+            if a["kind"] != "textbook" and a["category"] != "exercise" and a["id"] not in on_day]
     close = [a for a in acts if a["est_min"] >= t["est_min"] - 5]
     return close or acts
 

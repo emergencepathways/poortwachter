@@ -164,11 +164,13 @@ class SeparateLockTests(FitBase):
         self.roster.ensure_roster(self.today)
         tid = self.roster.add_task(self.today, aid)
         for t in self.roster.tasks_for(self.today):
-            if t["counts"] and t["kind"] != "garmin":
+            if t["counts"] and t["category"] != "exercise":
                 self.roster.complete(t["id"], {})
         st = self.roster.lock_state(self.today)
         self.assertTrue(st["study_done"])
-        self.assertEqual(st["exercise"], {"total": 1, "done": 0})
+        self.assertEqual(st["exercise"], {"total": 2, "done": 0}, "the run and the daily stretching")
+        stretch = next(t for t in self.roster.tasks_for(self.today) if t["name"] == "Rekken — 10 minuten")
+        self.roster.complete(stretch["id"], {})
         self.assertFalse(st["unlocked"], "study alone doesn't open Steam")
         self.g.add("2026-11-25 07:00:00", 31)
         self.assertTrue(self.actions.check(tid)["ok"])
@@ -182,6 +184,48 @@ class SeparateLockTests(FitBase):
         tomorrow = self.roster.today()
         self.roster.ensure_roster(tomorrow)
         self.assertFalse([t for t in self.roster.tasks_for(tomorrow) if t["carried_from"] and t["kind"] == "garmin"])
+
+
+class StretchTests(FitBase):
+    """A daily 10-minute stretch: a timer on every day, exercise (its own lock), with follow-along videos."""
+
+    def stretch(self):
+        return next(a for a in self.roster.activities() if a["name"] == "Rekken — 10 minuten")
+
+    def test_on_every_day_of_the_plan(self):
+        a = self.stretch()
+        self.assertEqual((a["kind"], a["category"], a["params"]["minutes"]), ("timer", "exercise", 10))
+        sched = self.db.get_setting("schedule")
+        self.assertTrue(all(a["id"] in sched[str(wd)]["core"] for wd in range(7)))
+
+    def test_outside_the_study_time_and_the_activity_minutes(self):
+        from poortwachter import server
+        day = self.roster.tomorrow()
+        self.roster.ensure_roster(day)
+        v = server.day_view(day)
+        self.assertTrue(any(t["name"] == "Rekken — 10 minuten" for t in v["tasks"]))
+        study = sum(t["est_min"] for t in v["tasks"] if t["counts"] and t["category"] != "exercise")
+        self.assertEqual(v["planned_minutes"], study, "not part of the study time")
+        self.assertEqual(self.fit.day_minutes(day), 0, "not Garmin activity minutes")
+
+    def test_videos_come_with_it(self):
+        vids = self.stretch()["params"]["videos"]
+        self.assertGreaterEqual(len(vids), 4)
+        self.assertTrue(all(v["url"].startswith("https://") for v in vids))
+        self.assertIn("https://youtu.be/a-sZbOfau6c", [v["url"] for v in vids])
+
+    def test_deleting_it_keeps_it_deleted(self):
+        c = self.db.connect()
+        c.execute("DELETE FROM activities WHERE name = 'Rekken — 10 minuten'")
+        self.db._migrate(c)
+        self.assertFalse(any(a["name"] == "Rekken — 10 minuten" for a in self.roster.activities()))
+
+    def test_video_links_are_cleaned(self):
+        from poortwachter import server
+        out = server._clean_activity({"name": "Stretch", "category": "exercise", "kind": "timer", "params": {
+            "minutes": 10, "videos": [{"title": "ok", "url": "https://youtu.be/x"},
+                                      {"title": "bad", "url": "javascript:alert(1)"}]}})
+        self.assertEqual([v["title"] for v in json.loads(out[3])["videos"]], ["ok"])
 
 
 class WeekTests(FitBase):

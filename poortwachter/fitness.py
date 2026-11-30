@@ -427,6 +427,7 @@ def _penalty(day, week):
     on_day = {r["activity_id"] for r in conn.execute("SELECT activity_id FROM tasks WHERE day = ?", (day,))}
     pool = sorted((a for a in roster.activities(enabled_only=True)
                    if a["kind"] not in ("garmin", "textbook", "anki", "bw_reading", "bw_cards", "bw_diary")
+                   and a["category"] != "exercise"
                    and a["in_pool"] and 8 <= a["est_min"] <= 25),
                   key=lambda a: (a["id"] in on_day, abs(a["est_min"] - PENALTY_MIN)))
     for i in range(PENALTY_TASKS):

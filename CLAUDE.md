@@ -51,7 +51,7 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key
   bypasses. Pace: 6 active days (one rest day). Rewards: activity minutes × ratio (cap per day) extend play in
-  play-time mode, from the next day. Exercise (Garmin tasks, category exercise) is a second lock, never study time:
+  play-time mode, from the next day. Exercise (category exercise: Garmin tasks and the daily 10-min stretch timer `Rekken — 10 minuten`, with follow-along videos in params.videos) is a second lock, never study time:
   out of the budget, the pool, play rounds, replacements and carryover. Workout days per week (default 3, min 2) set
   daily_cap = ceil(goal ÷ days). A missed week resets: the whole goal is owed (not stacked) over ≥ the workout days,
   Steam locked whatever the study, and the next day gets 2 extra ~15-min study tasks (once per missed week). Fitness

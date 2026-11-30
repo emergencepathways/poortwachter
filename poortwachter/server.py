@@ -70,7 +70,7 @@ def day_view(day):
         for t in tasks:
             if t["kind"] == "textbook" and t["status"] != "done":
                 t["blocked"] = actions.blocked(t["id"])
-    counting = [t for t in tasks if t["counts"] and t["kind"] != "garmin"]  # study time; exercise is separate
+    counting = [t for t in tasks if t["counts"] and t["category"] != "exercise"]  # study time; exercise is separate
     cat_minutes = {}
     for t in counting:
         if t["source"] != "event" and t["kind"] != "mystery":
@@ -599,6 +599,14 @@ def _clean_activity(b):
         if not params["minutes"] and not params["km"]:
             raise HTTPError(400, "Give the Garmin activity a number of minutes, kilometres, or both.")
     if b["kind"] == "timer":
+        vids = []
+        for v in (params.get("videos") or [])[:12]:
+            url = str((v or {}).get("url") or "").strip()
+            if isinstance(v, dict) and re.match(r"^https://[^\s\"'<>]+$", url):
+                vids.append({"title": str(v.get("title") or url)[:100], "url": url,
+                             "channel": str(v.get("channel") or "")[:60], "for": str(v.get("for") or "")[:100],
+                             "minutes": max(0, min(int(float(v.get("minutes") or 0)), 180))})
+        params["videos"] = vids
         if params.get("screenshot") not in actions.SCREENSHOT_MODES:
             params["screenshot"] = "off"
         url = (params.get("url") or "").strip()
@@ -1168,4 +1176,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server():
     db.init()
+    if db.get_setting("refresh_pending"):  # a migration changed the plan: redraw the days ahead (from tomorrow)
+        db.set_setting("refresh_pending", False)
+        refresh_future()
     return ThreadingHTTPServer((config.HOST, config.PORT), Handler)
