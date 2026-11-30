@@ -762,6 +762,12 @@ def api_weather(h, m):
     return weather.suggest() or {}
 
 
+@route("GET", r"/api/fitness/activities")
+def api_fitness_activities(h, m):
+    start = fitness.week_start(roster.today())
+    return [a for d in fitness.week_days(start) for a in fitness.activities(d)]
+
+
 @route("GET", r"/api/fitness")
 def api_fitness(h, m):
     return fitness.week_view()

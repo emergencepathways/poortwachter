@@ -73,7 +73,7 @@ def _http(method, path, params=None, auth=None, timeout=20):
         if e.code in (401, 403):
             _token.update(value=None, exp=0.0)
             raise FitnessError("Garmin refused the key (it may have expired or been deleted). Make a new personal API "
-                               "key in Garmin Connect and enter it in Settings → Garmin.") from None
+                               "key in Garmin Connect and enter it in Beweging → Garmin.") from None
         raise FitnessError(f"Garmin answered {e.code}.") from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise FitnessError(f"Couldn't reach Garmin: {getattr(e, 'reason', e)}") from None
@@ -92,7 +92,7 @@ def _bearer():
         return _token["value"]
     key = db.get_setting("garmin_api_key")
     if not key:
-        raise FitnessError("Add your Garmin personal API key in Settings → Garmin.")
+        raise FitnessError("Add your Garmin personal API key in Beweging → Garmin.")
     tok = _http("POST", TOKEN_PATH, auth=f"ApiKey {key}").decode().strip().strip('"')
     if not tok:
         raise FitnessError("Garmin didn't return a token.")
@@ -265,7 +265,7 @@ def check_task(params, day, since=None):
     """minutes and/or km (either reaches it), optional type, total of the day or one activity (single).
     since = {"ids": [...]}: activities already there when a play round appeared don't count."""
     if not key_set():
-        return {"ok": False, "message": "Add your Garmin personal API key in Settings → Garmin first."}
+        return {"ok": False, "message": "Add your Garmin personal API key in Beweging → Garmin first."}
     try:
         sync(day, day)
     except FitnessError as e:
@@ -396,8 +396,8 @@ def lock_check(day):
     if led["unknown"]:
         return {"reason": "unknown", "week": led["unknown"],
                 "message": "Last week's activity couldn't be checked with Garmin yet. Steam opens once it is "
-                           "(check Settings → Garmin). A broken watch? The emergency key opens everything." if key_set()
-                           else "The weekly activity goal needs your Garmin key (Settings → Garmin) to check last week."}
+                           "(check Beweging → Garmin). A broken watch? The emergency key opens everything." if key_set()
+                           else "The weekly activity goal needs your Garmin key (Beweging → Garmin) to check last week."}
     if led["missed"]:
         _penalty(day, led["missed"][-1])
     if led["left"] > 0:

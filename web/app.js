@@ -151,9 +151,84 @@ function renderLock() {
     </div>`;
 }
 
+// ------------------------------------------------------------------ BEWEGING (Garmin, fitness plan, weather)
+
+async function viewBeweging() {
+  await Promise.all([loadSettings(), loadState()]);
+  const s = S.settings;
+  const F = S.state.fitness;
+  let acts = [];
+  if (s.garmin_key_set) { try { acts = (await api('/api/fitness/activities')) || []; } catch { acts = []; } }
+  $('#view').innerHTML = `
+    <div class="section-title"><h1>Beweging</h1><span class="muted">your activity, your fitness plan and the weather</span></div>
+    ${!s.fitness_goal.set_up ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><button id="fit-go2">Set it up</button></div></div>` : ''}
+    <div class="grid2">
+      <div>
+        ${F ? activityCard(F) : '<div class="card"><h2>🏃 Beweging deze week</h2><p class="muted">Add your Garmin key (on the right) to see your week here.</p><div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div></div>'}
+        <div class="card">
+          <h2>Activities this week</h2>
+          ${acts.length ? `<table class="oef-table"><thead><tr><th>Day</th><th>Activity</th><th>Min</th><th>km</th></tr></thead><tbody>${acts.map((a) => `<tr><td>${esc(dayNl(a.day))} ${esc(a.start_local.slice(11, 16))}</td><td>${esc(a.type_key.replace(/_/g, ' '))}</td><td>${Math.round(a.minutes)}</td><td>${a.km ? a.km.toFixed(1) : ''}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${s.garmin_key_set ? 'Nothing recorded this week yet. Sync your watch in the Garmin Connect app; Poortwachter checks every 10 minutes.' : 'Connect Garmin to see your activities.'}</p>`}
+          ${s.garmin_key_set ? '<div class="row"><button class="ghost small" id="g-sync">Sync now</button></div>' : ''}
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h2>Garmin</h2>
+          <p class="muted">Reads your activities through Garmin's official Personal API, with your own key. Only the start time, type, minutes, distance and intensity minutes of each activity are kept, on this computer. Make a key in Garmin Connect (web): <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Settings → Personal API key</a>.</p>
+          <label for="g-key">Personal API key ${s.garmin_key_set ? '<span class="chip bonus">saved</span>' : ''}</label>
+          <input type="password" id="g-key" placeholder="${s.garmin_key_set ? '•••••••• (leave empty to keep)' : 'Paste your key'}" autocomplete="off">
+          ${s.garmin_key_set ? `<p class="${(s.garmin_last_sync || {}).error ? 'err' : 'hint'}">${(s.garmin_last_sync || {}).error ? '⚠ ' + esc(s.garmin_last_sync.error) : ((s.garmin_last_sync || {}).at ? 'Last synced ' + new Date(s.garmin_last_sync.at * 1000).toLocaleString() : 'Not synced yet.')}</p>` : ''}
+          <div class="row"><button id="g-save">Save</button>${s.garmin_key_set ? '<button class="ghost" id="g-test">Test &amp; sync</button><button class="danger" id="g-clear">Remove key</button>' : ''}</div>
+          <hr>
+          <h3>Your fitness plan</h3>
+          ${goalSummary(s.fitness_goal, s.fitness_rewards)}
+          <div class="row"><button id="fit-setup">${s.fitness_goal.set_up ? 'Change my fitness plan' : 'Set up my fitness plan'}</button></div>
+        </div>
+        <div class="card">
+          <h2>Weather</h2>
+          <p class="muted">Suggests an activity for today from the forecast at your spot (air and water temperature, wind, rain, waves), using your preferences, top first. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (free, no account).</p>
+          <label class="inline"><input type="checkbox" id="wx-on" ${s.weather.on ? 'checked' : ''}> Show suggestions</label>
+          <div class="row"><input type="text" id="wx-place" value="${esc(s.weather.place)}" style="max-width:180px" aria-label="Place"><input id="wx-lat" type="number" step="0.0001" value="${s.weather.lat}" style="max-width:120px" aria-label="Latitude"><input id="wx-lon" type="number" step="0.0001" value="${s.weather.lon}" style="max-width:120px" aria-label="Longitude"></div>
+          <div id="wx-prefs"></div>
+          <button class="ghost small" id="wx-add">+ Add an activity</button>
+          <p class="hint">Top first: the first activity that fits for an hour or more today is suggested. Leave a box empty for "doesn't matter". Wind: calm (at or under the calm speed) is fine from anywhere; above that, only the ticked directions count, up to the top speed. For surfing at Scheveningen, offshore is north-east to south-east.</p>
+          <div class="row"><button id="wx-save">Save weather</button></div>
+        </div>
+      </div>
+    </div>`;
+  if ($('#fit-go2')) $('#fit-go2').onclick = () => fitnessSetup();
+  if ($('#wx')) loadWeather();
+  if ($('#g-sync')) $('#g-sync').onclick = (e) => guard(async () => { await post('/api/garmin/sync'); toast('Synced.'); viewBeweging(); }, e.target);
+  $('#g-save').onclick = (e) => guard(async () => { await post('/api/settings', { garmin_api_key: $('#g-key').value.trim() }); toast('Saved.'); viewBeweging(); }, e.target);
+  if ($('#g-test')) $('#g-test').onclick = (e) => guard(async () => { const r = await post('/api/garmin/test'); toast(`The key works: ${r.week.total} activity minutes this week.`); viewBeweging(); }, e.target);
+  if ($('#g-clear')) $('#g-clear').onclick = (e) => guard(async () => { if (!confirm('Remove the Garmin key? With a weekly goal on, last week can\'t be checked without it, and Steam stays locked.')) return; await post('/api/settings/clear_garmin_key'); viewBeweging(); }, e.target);
+  $('#fit-setup').onclick = () => fitnessSetup();
+  const wxPrefs = s.weather.prefs.map((p) => ({ ...p }));
+  const drawPrefs = () => {
+    $('#wx-prefs').innerHTML = wxPrefs.map((p, i) => prefCard(p, i, wxPrefs.length)).join('');
+    $$('[data-pk]').forEach((el) => {
+      el.oninput = el.onchange = () => {
+        const i = +el.dataset.pi; const k = el.dataset.pk;
+        if (k === 'wind_from') {
+          wxPrefs[i].wind_from = $$(`[data-pi="${i}"][data-pk="wind_from"]`).filter((c) => c.checked).map((c) => c.value);
+        } else wxPrefs[i][k] = el.type === 'checkbox' ? el.checked : el.value;
+      };
+    });
+    $$('[data-pmove]').forEach((b) => { b.onclick = () => { const i = +b.dataset.pmove; [wxPrefs[i - 1], wxPrefs[i]] = [wxPrefs[i], wxPrefs[i - 1]]; drawPrefs(); }; });
+    $$('[data-pdel]').forEach((b) => { b.onclick = () => { wxPrefs.splice(+b.dataset.pdel, 1); drawPrefs(); }; });
+  };
+  drawPrefs();
+  $('#wx-add').onclick = () => { wxPrefs.push({ name: '', indoor: false }); drawPrefs(); };
+  $('#wx-save').onclick = (e) => guard(async () => {
+    const prefs = wxPrefs.filter((o) => (o.name || '').trim());
+    await post('/api/settings', { weather: { on: $('#wx-on').checked, place: $('#wx-place').value, lat: +$('#wx-lat').value, lon: +$('#wx-lon').value, prefs } });
+    toast('Saved.'); viewBeweging();
+  }, e.target);
+}
+
 // ------------------------------------------------------------------ routing
 
-const VIEWS = { today: viewToday, plan: () => viewPlan(), tomorrow: () => viewPlan(), textbook: viewTextbook, library: viewLibrary, history: viewHistory, settings: viewSettings };
+const VIEWS = { today: viewToday, beweging: viewBeweging, plan: () => viewPlan(), tomorrow: () => viewPlan(), textbook: viewTextbook, library: viewLibrary, history: viewHistory, settings: viewSettings };
 
 async function route() {
   const [name, query] = (location.hash.slice(1) || 'today').split('?');
@@ -265,7 +340,7 @@ function activityCard(F) {
       <span>${days[i]}</span><b>${d.future ? '' : d.minutes}</b></div>`).join('');
   const rest = F.rest_taken ? `You've had your rest day (${WDAY[new Date(F.rest_day + 'T12:00').getDay() === 0 ? 6 : new Date(F.rest_day + 'T12:00').getDay() - 1]}).` : 'Your rest day is still free.';
   let line;
-  if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Settings → Garmin.</p>`;
+  if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Beweging → Garmin.</p>`;
   else if (F.remaining <= 0) line = `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
   else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. About <b>${F.need_per_day} min a day</b> for the next ${F.active_days_left} day${F.active_days_left === 1 ? '' : 's'}. ${rest}</p>
     <p class="muted">At most ${g.daily_cap} minutes count per day, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
@@ -275,7 +350,7 @@ function activityCard(F) {
   const owed = L && L.reason === 'owed' ? `<div class="card err" style="margin:8px 0 0">${esc(L.message)}</div>` : '';
   const sync = F.sync_error ? `<p class="hint err">Garmin: ${esc(F.sync_error)}</p>` : (F.last_sync ? `<p class="hint">Synced with Garmin at ${new Date(F.last_sync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Sync your watch in the Garmin Connect app to update.</p>` : '');
   return `<div class="card activity">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Beweging →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
     ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
     <div class="fbars-wrap"><div class="fbars">${bars}</div></div>${line}${warn}${owed}
     <div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div>${sync}</div>`;
@@ -290,7 +365,7 @@ async function loadWeather() {
   $('#wx').innerHTML = `<h3 style="margin:10px 0 4px">${b ? `Suggestion: ${esc(b.name)}${b.indoor ? '' : ` <span class="muted">${b.windows.map((x) => `${x.from}–${x.to}`).join(', ')}</span>`}` : 'No suggestion today'}</h3>
     <p class="muted" style="margin:0">${esc(w.place)}${w.day !== S.state.today.day ? ' (tomorrow)' : ''}: ${esc(b && !b.indoor ? b.why : w.now)}</p>
     ${others ? `<p class="hint" style="margin:4px 0 0">Also possible: ${others}</p>` : ''}
-    <p class="hint" style="margin:4px 0 0">Weather and waves: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Your preferences are in Settings → Weather.</p>`;
+    <p class="hint" style="margin:4px 0 0">Weather and waves: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Your preferences are in Beweging → Weather.</p>`;
 }
 
 // -- the fitness plan: summary, and the walkthrough (first setup and any change later)
@@ -329,7 +404,7 @@ function fitnessSetup() {
       `<p>Each day you get a reminder with the minutes a day still needed (keeping one rest day) and a suggestion for what to do, from the weather and the surf at your spot.</p>
        <label for="fs-place">Spot</label><input type="text" id="fs-place" value="${esc(w.place)}" style="max-width:220px">
        <div class="row"><input type="number" id="fs-lat" step="0.0001" value="${w.lat}" style="max-width:130px" aria-label="Latitude"><input type="number" id="fs-lon" step="0.0001" value="${w.lon}" style="max-width:130px" aria-label="Longitude"></div>
-       <p class="hint">What weather suits each sport (wind directions, swell, water temperature…) is under Settings → Weather.</p>
+       <p class="hint">What weather suits each sport (wind directions, swell, water temperature…) is under Beweging → Weather.</p>
        <p><b>The goal starts next Monday</b> (${esc(fmtDate(S.settings.fitness_goal.from))}); until then the reminder shows it as a practice week.</p>`,
     ][step];
     openPanel(`<p class="muted" style="margin:0">Fitness plan · step ${step + 1} of ${steps.length}: ${steps[step]}</p>
@@ -352,7 +427,7 @@ function fitnessSetup() {
       keep();
       if (step < steps.length - 1) { step += 1; draw(); return; }
       await post('/api/settings', { fitness_goal: g, fitness_rewards: r, weather: { ...w, prefs: w.prefs }, fitness_setup_dismissed: true });
-      toast('Saved. The goal starts next Monday, rewards tomorrow.'); closePanel(true); if (S.view === 'settings') viewSettings(); else viewToday();
+      toast('Saved. The goal starts next Monday, rewards tomorrow.'); closePanel(true); if (S.view === 'beweging') viewBeweging(); else if (S.view === 'settings') viewSettings(); else viewToday();
     }, e.target);
   };
   draw();
@@ -1655,26 +1730,8 @@ async function viewSettings() {
           <button class="ghost small" id="plan-rec">${s.plan_version === 4 ? 'Reset to the recommended plan' : 'Use the recommended plan'}</button>
         </div>
         <div class="card">
-          <h2>Garmin</h2>
-          <p class="muted">Reads your activities through Garmin's official Personal API, with your own key. Only the start time, type, minutes, distance and intensity minutes of each activity are kept, on this computer. Make a key in Garmin Connect (web): <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Settings → Personal API key</a>.</p>
-          <label for="g-key">Personal API key ${s.garmin_key_set ? '<span class="chip bonus">saved</span>' : ''}</label>
-          <input type="password" id="g-key" placeholder="${s.garmin_key_set ? '•••••••• (leave empty to keep)' : 'Paste your key'}" autocomplete="off">
-          ${s.garmin_key_set ? `<p class="${(s.garmin_last_sync || {}).error ? 'err' : 'hint'}">${(s.garmin_last_sync || {}).error ? '⚠ ' + esc(s.garmin_last_sync.error) : ((s.garmin_last_sync || {}).at ? 'Last synced ' + new Date(s.garmin_last_sync.at * 1000).toLocaleString() : 'Not synced yet.')}</p>` : ''}
-          <div class="row"><button id="g-save">Save</button>${s.garmin_key_set ? '<button class="ghost" id="g-test">Test &amp; sync</button><button class="danger" id="g-clear">Remove key</button>' : ''}</div>
-          <hr>
-          <h3>Your fitness plan</h3>
-          ${goalSummary(s.fitness_goal, s.fitness_rewards)}
-          <div class="row"><button id="fit-setup">${s.fitness_goal.set_up ? 'Change my fitness plan' : 'Set up my fitness plan'}</button></div>
-        </div>
-        <div class="card">
-          <h2>Weather</h2>
-          <p class="muted">Suggests an activity for today from the forecast at your spot (air and water temperature, wind, rain, waves), using your preferences, top first. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (free, no account).</p>
-          <label class="inline"><input type="checkbox" id="wx-on" ${s.weather.on ? 'checked' : ''}> Show suggestions</label>
-          <div class="row"><input type="text" id="wx-place" value="${esc(s.weather.place)}" style="max-width:180px" aria-label="Place"><input id="wx-lat" type="number" step="0.0001" value="${s.weather.lat}" style="max-width:120px" aria-label="Latitude"><input id="wx-lon" type="number" step="0.0001" value="${s.weather.lon}" style="max-width:120px" aria-label="Longitude"></div>
-          <div id="wx-prefs"></div>
-          <button class="ghost small" id="wx-add">+ Add an activity</button>
-          <p class="hint">Top first: the first activity that fits for an hour or more today is suggested. Leave a box empty for "doesn't matter". Wind: calm (at or under the calm speed) is fine from anywhere; above that, only the ticked directions count, up to the top speed. For surfing at Scheveningen, offshore is north-east to south-east.</p>
-          <div class="row"><button id="wx-save">Save weather</button></div>
+          <h2>🏃 Garmin, fitness plan &amp; weather</h2>
+          <p class="muted">These are in their own tab now: <a href="#beweging">Beweging</a>.</p>
         </div>
         <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
@@ -1786,31 +1843,6 @@ async function viewSettings() {
   $('#st-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
-  }, e.target);
-  $('#g-save').onclick = (e) => guard(async () => { await save({ garmin_api_key: $('#g-key').value.trim() }); viewSettings(); }, e.target);
-  if ($('#g-test')) $('#g-test').onclick = (e) => guard(async () => { const r = await post('/api/garmin/test'); toast(`The key works: ${r.week.total} activity minutes this week.`); viewSettings(); }, e.target);
-  if ($('#g-clear')) $('#g-clear').onclick = (e) => guard(async () => { if (!confirm('Remove the Garmin key? With a weekly goal on, last week can\'t be checked without it, and Steam stays locked.')) return; await post('/api/settings/clear_garmin_key'); viewSettings(); }, e.target);
-  $('#fit-setup').onclick = () => fitnessSetup();
-  const wxPrefs = s.weather.prefs.map((p) => ({ ...p }));
-  const drawPrefs = () => {
-    $('#wx-prefs').innerHTML = wxPrefs.map((p, i) => prefCard(p, i, wxPrefs.length)).join('');
-    $$('[data-pk]').forEach((el) => {
-      el.oninput = el.onchange = () => {
-        const i = +el.dataset.pi; const k = el.dataset.pk;
-        if (k === 'wind_from') {
-          wxPrefs[i].wind_from = $$(`[data-pi="${i}"][data-pk="wind_from"]`).filter((c) => c.checked).map((c) => c.value);
-        } else wxPrefs[i][k] = el.type === 'checkbox' ? el.checked : el.value;
-      };
-    });
-    $$('[data-pmove]').forEach((b) => { b.onclick = () => { const i = +b.dataset.pmove; [wxPrefs[i - 1], wxPrefs[i]] = [wxPrefs[i], wxPrefs[i - 1]]; drawPrefs(); }; });
-    $$('[data-pdel]').forEach((b) => { b.onclick = () => { wxPrefs.splice(+b.dataset.pdel, 1); drawPrefs(); }; });
-  };
-  drawPrefs();
-  $('#wx-add').onclick = () => { wxPrefs.push({ name: '', indoor: false }); drawPrefs(); };
-  $('#wx-save').onclick = (e) => guard(async () => {
-    const prefs = wxPrefs.filter((o) => (o.name || '').trim());
-    await post('/api/settings', { weather: { on: $('#wx-on').checked, place: $('#wx-place').value, lat: +$('#wx-lat').value, lon: +$('#wx-lon').value, prefs } });
-    toast('Saved.'); viewSettings();
   }, e.target);
   $('#pt-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { playtime: { on: $('#pt-on').checked } });

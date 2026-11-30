@@ -2,6 +2,13 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.11.0] - 2026-11-30
+
+### Added
+- **A Beweging tab** for everything about exercise: this week's activity and the pace, your Garmin activities this
+  week (with Sync now), the Garmin key, your fitness plan (Set up / Change my fitness plan) and the weather and surf
+  preferences. Settings points there; the Today page keeps the short weekly card with a link.
+
 ## [4.10.0] - 2026-11-30
 
 ### Changed
