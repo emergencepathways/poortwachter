@@ -32,7 +32,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
             "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
             "garmin_api_key", "fitness_goal", "fitness_rewards", "weather",
-            "fitness_setup_dismissed"}
+            "fitness_setup_dismissed", "theme"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -99,6 +99,14 @@ def week_strip():
     return out
 
 
+THEMES = ("dark", "light", "system")
+
+
+def theme():
+    t = db.get_setting("theme")
+    return t if t in THEMES else "dark"
+
+
 def settings_view():
     bw = verify_boekenwurm.status()
     return {
@@ -127,6 +135,7 @@ def settings_view():
         "textbook_minutes": db.get_setting("textbook_minutes"),
         "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
         "playtime": play.view(),
+        "theme": theme(),
         "garmin_key_set": fitness.key_set(),
         "garmin_last_sync": db.get_setting("garmin_last_sync") or {},
         "fitness_goal": fitness.goal_view(),
@@ -170,6 +179,11 @@ def api_state(h, m):
         "categories": CATEGORIES,
         "kinds": KINDS,
     }
+
+
+@route("GET", r"/api/theme")
+def api_theme(h, m):
+    return {"theme": theme()}  # for the app window (dark window chrome)
 
 
 @route("GET", r"/api/lock")
@@ -699,6 +713,8 @@ def api_settings_save(h, m):
         if key == "fitness_goal":  # from next Monday
             fitness.set_goal(value or {})
             continue
+        if key == "theme":
+            value = value if value in THEMES else "dark"
         if key == "fitness_setup_dismissed":
             value = bool(value)
         if key == "weather":
@@ -1138,7 +1154,22 @@ class Handler(BaseHTTPRequestHandler):
         target = (config.WEB_DIR / path.lstrip("/")).resolve()
         if config.WEB_DIR.resolve() not in target.parents or not target.is_file():
             target = config.WEB_DIR / "index.html"  # single-page app
+        if target.name == "index.html":
+            self.send_index(target)
+            return
         self.send_file(target)
+
+    def send_index(self, target):
+        """The page with the chosen theme already on <html>, so it never flashes light first."""
+        html_text = target.read_text(encoding="utf-8").replace(
+            '<html lang="en">', f'<html lang="en" data-theme="{theme()}">', 1)
+        data = html_text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _bw_link(self, path):
         """Connecting to Boekenwurm in the browser (verify_boekenwurm.link_start / link_finish)."""

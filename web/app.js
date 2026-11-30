@@ -1724,6 +1724,12 @@ async function viewSettings() {
     <div class="grid2">
       <div>
         <div class="card">
+          <h2>Appearance</h2>
+          <label for="theme">Theme</label>
+          <select id="theme">${[['dark', 'Dark: very dark, easy on the eyes'], ['light', 'Light'], ['system', 'Follow Linux Mint (light or dark)']].map(([v, l]) => `<option value="${v}" ${s.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <p class="hint">Changes straight away. The app window's own title bar follows the next time you open it.</p>
+        </div>
+        <div class="card">
           <h2>Study time</h2>
           <label for="tb-min">Textbook minutes per weekday</label>
           <div class="row"><input type="number" id="tb-min" min="20" max="180" step="5" value="${s.textbook_minutes}" style="max-width:110px"><span class="muted">at least 20</span></div>
@@ -1851,6 +1857,11 @@ async function viewSettings() {
   $('#a-pick').onchange = () => { const v = $('#a-pick').value; $('#a-path').hidden = v !== '__custom'; if (v !== '__custom') $('#a-path').value = v; };
   $('#a-save').onclick = (e) => guard(async () => { await save({ anki_collection: $('#a-path').value.trim() }); viewSettings(); }, e.target);
   $('#a-test').onclick = (e) => guard(async () => { const d = await api('/api/anki/decks'); $('#a-out').innerHTML = d.length ? 'Decks: ' + d.map(esc).join(' · ') : 'No decks found.'; }, e.target);
+  $('#theme').onchange = (e) => guard(async () => {
+    document.documentElement.dataset.theme = e.target.value;
+    await post('/api/settings', { theme: e.target.value });
+    toast('Theme saved.');
+  });
   $('#st-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();

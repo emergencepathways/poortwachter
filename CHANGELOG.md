@@ -2,6 +2,14 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.13.0] - 2026-11-30
+
+### Added
+- **Dark mode, on by default.** A very dark theme (near-black background, soft white text, dimmed colours) for less
+  glare. Settings → Appearance switches between Dark, Light and Follow Linux Mint. The server writes the theme into
+  the page, so it never flashes light first; the app window opens dark too, title bar included, and textbook pages are
+  dimmed a little in dark mode.
+
 ## [4.12.0] - 2026-11-30
 
 ### Added

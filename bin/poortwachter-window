@@ -7,7 +7,9 @@ brings the existing window forward. Links that leave Poortwachter (italki,
 Boekenwurm, Google) open in your normal browser. The microphone is allowed
 for Poortwachter itself only, for speaking tasks.
 """
+import json
 import sys
+import urllib.request
 
 import gi
 
@@ -18,14 +20,23 @@ for _v in ("4.1", "4.0"):
         break
     except ValueError:
         continue
-from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 APP_URL = "http://127.0.0.1:7623/"
 ICON = "/opt/poortwachter/web/favicon.svg"
 WAITING = """<!doctype html><meta charset="utf-8"><body style="font:16px system-ui,sans-serif;display:grid;
-place-items:center;height:90vh;color:#1d2433;background:#f6f3ee"><div style="text-align:center">
+place-items:center;height:90vh;color:#d7dce6;background:#0b0d12"><div style="text-align:center">
 <h2>Waiting for Poortwachter…</h2><p>The service isn't answering yet. If this lasts, run
 <code>sudo systemctl start poortwachter</code>.</p><p>Retrying every few seconds.</p></div>"""
+
+
+def dark_theme():
+    """Poortwachter's theme (Settings → Appearance), so the window chrome matches; dark when the service is down."""
+    try:
+        with urllib.request.urlopen(APP_URL + "api/theme", timeout=1) as r:
+            return json.loads(r.read()).get("theme", "dark") != "light"
+    except (OSError, ValueError):
+        return True
 
 
 def _set(settings, name, value):
@@ -42,7 +53,13 @@ class Window(Gtk.ApplicationWindow):
             self.set_icon_from_file(ICON)
         except GLib.Error:
             pass
+        dark = dark_theme()
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", dark)
         self.view = WebKit2.WebView()
+        if dark:  # no white flash while the page loads
+            bg = Gdk.RGBA()
+            bg.parse("#0b0d12")
+            self.view.set_background_color(bg)
         s = self.view.get_settings()
         for name, value in (("enable_media_stream", True), ("enable_mediasource", True),
                             ("enable_media_capabilities", True), ("enable_developer_extras", False),

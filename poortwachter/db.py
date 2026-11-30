@@ -364,6 +364,7 @@ def recommended_plan(conn=None):
 DEFAULT_SETTINGS = {
     "schedule": _default_schedule(),
     "claude_api_key": "",
+    "theme": "dark",                 # the app's look: "dark" (very dark), "light" or "system"
     "garmin_api_key": "",            # Garmin Connect personal API key (root-only database, never sent to the browser)
     "claude_model": "claude-sonnet-5-5",
     "anki_collection": "",            # auto-detected when empty
