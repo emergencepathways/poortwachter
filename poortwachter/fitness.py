@@ -3,11 +3,12 @@
 What it does:
 - Daily task (kind "garmin"): minutes or kilometres today, optionally of one activity type, as a total or in one
   activity. In a play-time round only activities recorded after the round appeared count (progress.since).
-- Weekly goal: e.g. 150 activity minutes per calendar week (Monday to Sunday, study days), at most daily_cap minutes
-  counted per day (never more than goal − CARRY_MIN, so the week can't be done in one day). A week that falls short
-  leaves the shortfall owed, and Steam stays locked until it is made up, at most pay_cap() a day so it always takes
-  two days or more; minutes that pay it back don't count for the new week. Changes to the goal start the next Monday,
-  so they never weaken the week in progress.
+- Weekly goal: e.g. 150 activity minutes per calendar week (Monday to Sunday, study days) over a number of workout
+  days (default 3, at least 2): at most goal ÷ days minutes count per day, so the week always takes that many days.
+  A missed week resets: the whole goal is owed again, over the same number of days (the same daily cap), and Steam
+  stays locked until it's done, whatever the study. Those minutes don't count for the new week. A missed week also adds
+  two extra 15-minute study tasks to the next day (PENALTY_TASKS). Changes to the goal start the next Monday, so they
+  never weaken the week in progress. The emergency key opens everything (a broken watch, a failed sync).
 - Exercise is its own lock: Garmin tasks are never part of the study time (budget, pool, play rounds, carryover).
 - Pace: the last 7 days, how far this week is, a warning when behind (6 active days, one rest day), and the minutes a
   day still needed to make the goal.
@@ -39,8 +40,9 @@ SUMMARIES_PATH = "/usersummary-service/v2/dailysummaries"
 USER_AGENT = f"Poortwachter/{__version__} (+https://github.com/emergencepathways/poortwachter)"
 ACTIVE_DAYS = 6           # one rest day a week
 SYNC_EVERY = 600          # seconds between automatic syncs
-DEFAULT_GOAL = {"on": False, "minutes": 150, "daily_cap": 30, "metric": "activities", "lock": True}
-CARRY_MIN = 5             # a week's goal, or a missed week, can never be done in one day: at least this much waits
+DEFAULT_GOAL = {"on": False, "minutes": 150, "days": 3, "metric": "activities", "lock": True}
+MIN_DAYS, MAX_DAYS = 2, 7  # a week's goal is never done in one day
+PENALTY_TASKS, PENALTY_MIN = 2, 15  # a missed week: two extra 15-minute study tasks the next day
 DEFAULT_REWARDS = {"on": False, "ratio": 0.5, "cap": 60}
 METRICS = ("activities", "intensity")
 
@@ -303,12 +305,11 @@ def _goal_setting():
 
 
 def _clean_goal(g):
-    """The daily cap: never so high that the week's goal fits in one day (goal − CARRY_MIN at most), never so low that
-    the goal can't be reached in seven days."""
+    """Workout days per week (2-7, default 3) set the daily cap: goal ÷ days, rounded up. So the week's goal always
+    takes at least that many days, and never one."""
     minutes = max(10, min(int(g.get("minutes") or 150), 2000))
-    cap = int(g.get("daily_cap") or DEFAULT_GOAL["daily_cap"])
-    cap = max(-(-minutes // 7), min(cap, minutes - CARRY_MIN))
-    return {"on": bool(g.get("on")), "minutes": minutes, "daily_cap": cap,
+    days = max(MIN_DAYS, min(int(g.get("days") or DEFAULT_GOAL["days"]), MAX_DAYS))
+    return {"on": bool(g.get("on")), "minutes": minutes, "days": days, "daily_cap": -(-minutes // days),
             "metric": g.get("metric") if g.get("metric") in METRICS else "activities", "lock": bool(g.get("lock", True))}
 
 
@@ -335,51 +336,39 @@ def set_goal(new):
 
 def goal_view():
     today = roster.today()
+    s = db.get_setting("fitness_goal") or {}
     return {"this_week": goal_for(week_start(today)), "next_week": goal_for(_add(week_start(today), 7)),
-            "from": _add(week_start(today), 7), "carry_min": CARRY_MIN}
-
-
-def pay_cap(owed, cap):
-    """How much of what's owed one day can make up: never all of it (at least CARRY_MIN minutes, or half of a small
-    amount, wait for another day), and never more than the daily cap."""
-    if owed <= 1:
-        return owed
-    return min(cap, max(-(-owed // 2), owed - CARRY_MIN))
+            "from": _add(week_start(today), 7), "set_up": bool(s), "penalty_tasks": PENALTY_TASKS,
+            "penalty_min": PENALTY_MIN}
 
 
 def _account(week, owed, g, through=None):
-    """Day by day through a week: first make up what's owed (pay_cap a day), then count toward the week (at most the
-    daily cap a day). Minutes that make up an earlier week don't count for this one."""
-    per_pay = pay_cap(owed, g["daily_cap"])
-    debt, counted, per, paid_before = owed, 0, [], False
+    """Day by day through a week: first make up what's owed, then count toward the week, each at most the daily cap a
+    day. Minutes that make up an earlier week don't count for this one."""
+    debt, counted, per = owed, 0, []
     for d in week_days(week):
         if through and d > through:
             per.append({"day": d, "minutes": 0, "paid": 0, "counted": 0, "future": True})
             continue
         raw = day_minutes(d, g["metric"])
-        if paid_before and 0 < debt <= CARRY_MIN and raw >= 1:
-            # The last few minutes waited a day: any activity on a later day clears them.
-            used, cleared = min(raw, debt), debt
-        else:
-            used = cleared = min(raw, debt, per_pay)
-        paid_before = paid_before or cleared > 0
-        debt -= cleared
-        pay = cleared
-        cnt = min(raw - used, g["daily_cap"])
+        pay = min(raw, debt, g["daily_cap"])
+        debt -= pay
+        cnt = min(raw - pay, g["daily_cap"])
         counted += cnt
         per.append({"day": d, "minutes": raw, "paid": pay, "counted": cnt, "future": False})
-    return {"debt": debt, "paid": owed - debt, "counted": counted, "per": per, "pay_cap": per_pay}
+    return {"debt": debt, "paid": owed - debt, "counted": counted, "per": per, "pay_cap": g["daily_cap"]}
 
 
 def ledger(today=None):
-    """Walk the weeks since the goal began. What's owed coming into this week, what's made up, what's left."""
+    """Walk the weeks since the goal began. A missed week resets: the whole goal is owed again (not added to what's
+    still owed). Returns what's owed coming into this week, what's made up, what's left, and the missed weeks."""
     today = today or roster.today()
     _, _, _, since = _goal_setting()
     this_week = week_start(today)
-    none = {"owed": 0, "paid": 0, "left": 0, "unknown": None, "pay_cap": 0, "paid_today": 0}
+    none = {"owed": 0, "paid": 0, "left": 0, "unknown": None, "pay_cap": 0, "paid_today": 0, "missed": []}
     if not since or since >= this_week:
         return none
-    owed, unknown = 0, None
+    owed, unknown, missed = 0, None, []
     w = week_start(since)
     while w < this_week:
         g = goal_for(w)
@@ -387,42 +376,72 @@ def ledger(today=None):
         if g["on"] and not synced_after(week_days(w)[-1], end_ts):
             unknown = w  # the week's last day must have been synced after the week ended, so late uploads are in
         acc = _account(w, owed, g)
-        owed = acc["debt"] + (max(0, g["minutes"] - acc["counted"]) if g["on"] and g["lock"] else 0)
+        owed = acc["debt"]
+        if g["on"] and g["lock"] and acc["counted"] < g["minutes"]:
+            owed = max(owed, g["minutes"])
+            missed.append(w)
         w = _add(w, 7)
     acc = _account(this_week, owed, goal_for(this_week), through=today)
     today_row = next(x for x in acc["per"] if x["day"] == today)
     return {"owed": owed, "paid": acc["paid"], "left": acc["debt"], "unknown": unknown, "pay_cap": acc["pay_cap"],
-            "paid_today": today_row["paid"]}
+            "paid_today": today_row["paid"], "missed": missed}
 
 
 def lock_check(day):
-    """None, or why Steam stays shut: a weekly shortfall not made up yet, or a week that couldn't be checked."""
+    """None, or why Steam stays shut: a missed week not made up yet, or a week that couldn't be checked. Also adds the
+    missed week's extra study tasks (once)."""
     if day != roster.today():
         return None
     led = ledger(day)
     if led["unknown"]:
         return {"reason": "unknown", "week": led["unknown"],
                 "message": "Last week's activity couldn't be checked with Garmin yet. Steam opens once it is "
-                           "(check Settings → Garmin)." if key_set() else
-                           "The weekly activity goal needs your Garmin key (Settings → Garmin) to check last week."}
+                           "(check Settings → Garmin). A broken watch? The emergency key opens everything." if key_set()
+                           else "The weekly activity goal needs your Garmin key (Settings → Garmin) to check last week."}
+    if led["missed"]:
+        _penalty(day, led["missed"][-1])
     if led["left"] > 0:
+        g = goal_for(week_start(day))
         today_room = max(0, led["pay_cap"] - led["paid_today"])
-        waited = led["left"] <= CARRY_MIN and led["paid"] > 0 and not led["paid_today"]
-        if waited:
-            today_room = led["left"]
-            when = "Any activity today (even 1 minute) opens Steam."
-        elif today_room >= led["left"]:
-            when = f"{led['left']} more minutes today open Steam."
-        elif today_room > 0:
-            when = (f"Up to {today_room} more minutes count today; the last {led['left'] - today_room} from tomorrow "
-                    "(a missed week can't be made up in one day).")
-        else:
-            when = "Today has made up all it can; the rest counts from tomorrow (a missed week can't be made up in one day)."
+        days_more = -(-led["left"] // max(led["pay_cap"], 1))
+        when = (f"Up to {today_room} more count today; " if today_room else "Today's share is done; ") + \
+            f"at least {days_more} more workout day{'s' if days_more != 1 else ''} to go (at most {led['pay_cap']} " \
+            "minutes a day)."
         return {"reason": "owed", "left": led["left"], "owed": led["owed"], "paid": led["paid"],
-                "today_room": today_room,
-                "message": f"Weekly activity goal missed: {led['left']} minutes still to make up "
+                "today_room": today_room, "days_more": days_more, "days": g["days"],
+                "message": f"Weekly activity goal missed, so it starts over: {led['owed']} minutes over at least "
+                           f"{-(-led['owed'] // max(led['pay_cap'], 1))} days before Steam opens, whatever the study "
                            f"({led['paid']}/{led['owed']} done). {when} They don't count toward this week."}
     return None
+
+
+def _penalty(day, week):
+    """A missed week: two extra 15-minute study tasks, once, on the first day it's known (normally Monday). Leftovers
+    first (unfinished study tasks from before that weren't carried over), then fresh ones."""
+    done = db.get_setting("fitness_penalties") or []
+    if week in done or week_start(day) != _add(week, 7):
+        return
+    db.set_setting("fitness_penalties", (done + [week])[-20:])
+    conn = db.connect()
+    pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day = ?", (day,)).fetchone()[0]
+    on_day = {r["activity_id"] for r in conn.execute("SELECT activity_id FROM tasks WHERE day = ?", (day,))}
+    pool = sorted((a for a in roster.activities(enabled_only=True)
+                   if a["kind"] not in ("garmin", "textbook", "anki", "bw_reading", "bw_cards", "bw_diary")
+                   and a["in_pool"] and 8 <= a["est_min"] <= 25),
+                  key=lambda a: (a["id"] in on_day, abs(a["est_min"] - PENALTY_MIN)))
+    for i in range(PENALTY_TASKS):
+        if i < len(pool):
+            a = pool[i]
+            row = roster._task_row(day, a, "carry", pos + i)
+            row["name"] = f"Extra: {a['name']}"
+        else:
+            row = {"day": day, "activity_id": None, "name": f"Extra: study — {PENALTY_MIN} minutes", "category": "other",
+                   "kind": "timer", "est_min": PENALTY_MIN, "source": "carry", "position": pos + i,
+                   "params": {"minutes": PENALTY_MIN, "note_words": 20, "screenshot": "off",
+                              "note_prompt": "Wat heb je geoefend? (minimaal 20 woorden)"}}
+        row["progress"] = {"penalty": f"activity week of {week} missed"}
+        roster._insert_task(row)
+    db.log("fitness", f"{day}: {PENALTY_TASKS} extra study tasks for the missed activity week of {week}")
 
 
 def week_view(day=None):
@@ -478,7 +497,7 @@ def reminder(day=None):
              + (" (a practice run: the goal starts Monday)" if v["preview"] else "") + ".",
              f"≈ {v['need_per_day']} min a day for the next {v['active_days_left']} day"
              f"{'s' if v['active_days_left'] != 1 else ''}. {rest}",
-             f"At most {g['daily_cap']} minutes count per day."]
+             f"At most {g['daily_cap']} minutes count per day ({g['minutes']} over {g['days']} workout days)."]
     if not v["reachable"]:
         lines.append("At most the daily cap counts, so the goal is out of reach this week: do what you can.")
     elif v["behind"]:

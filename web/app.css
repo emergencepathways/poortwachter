@@ -325,3 +325,13 @@ label.btn { cursor: pointer; }
 .wxprefs input:not([type=checkbox]) { width: 64px; padding: 4px 6px; }
 .wxprefs td:first-child input { width: 120px; }
 .wxprefs td:nth-child(2) input { width: 110px; }
+
+/* weather preferences */
+fieldset.pref { border: 1px solid var(--line, #e5e0d6); border-radius: 10px; padding: 8px 12px 10px; margin: 0 0 10px; }
+fieldset.pref legend { padding: 0 4px; font-weight: 600; }
+fieldset.pref legend input { width: 180px; font-weight: 600; }
+.pref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 10px; align-items: end; }
+.pref-grid > label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: 2px; }
+.pref-grid input[type=number], .pref-grid input[type=text] { width: 100%; }
+.pref-grid .dirs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: .85rem; }
+.pref-grid .dirs > span { color: var(--muted); font-size: .8rem; margin-right: 4px; }

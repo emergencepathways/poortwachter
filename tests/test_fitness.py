@@ -196,26 +196,51 @@ class WeekTests(FitBase):
             if m:
                 self.g.add(f"2026-11-{16 + i:02d} 18:00:00", m)
 
-    def test_a_missed_week_locks_until_made_up(self):
-        self.goal()
+    def test_a_missed_week_starts_over(self):
+        self.goal()  # 150 over 3 days: at most 50 a day
         self.last_week(30, 30, 0, 20, 20, 0, 0)  # 100 of 150
         self.fit.sync("2026-11-16", self.today)
         st = self.roster.lock_state(self.today)
-        self.assertEqual(st["fitness"]["left"], 50)
+        self.assertEqual((st["fitness"]["owed"], st["fitness"]["left"]), (150, 150), "the whole goal, not the 50 short")
         self.roster.ensure_roster(self.today)
         for t in self.roster.tasks_for(self.today):
-            if t["counts"]:
+            if t["counts"] and t["kind"] != "garmin":
                 self.roster.complete(t["id"], {})
-        self.assertFalse(self.roster.lock_state(self.today)["unlocked"], "even with the roster done")
-        self.g.add("2026-11-24 18:00:00", 30)
+        self.assertFalse(self.roster.lock_state(self.today)["unlocked"], "whatever the study")
+        self.g.add("2026-11-23 18:00:00", 60)  # Monday: 50 make up, 10 count for this week
+        self.g.add("2026-11-24 18:00:00", 50)
         self.fit.sync("2026-11-16", self.today)
-        self.assertEqual(self.roster.lock_state(self.today)["fitness"]["left"], 20)
-        self.g.add("2026-11-25 08:00:00", 30)
+        st = self.roster.lock_state(self.today)
+        self.assertEqual((st["fitness"]["left"], st["fitness"]["days_more"]), (50, 1))
+        self.g.add("2026-11-25 08:00:00", 50)
         self.fit.sync("2026-11-16", self.today)
         st = self.roster.lock_state(self.today)
         self.assertIsNone(st["fitness"])
         self.assertTrue(st["unlocked"])
-        self.assertEqual(self.fit.week_view(self.today)["total"], 10, "the 50 that made up last week don't count")
+        self.assertEqual(self.fit.week_view(self.today)["total"], 10, "the 150 that made up last week don't count")
+
+    def test_making_up_takes_the_target_days(self):
+        self.goal()
+        self.last_week(140)
+        self.g.add("2026-11-25 08:00:00", 200)  # one huge Wednesday
+        self.fit.sync("2026-11-16", self.today)
+        st = self.roster.lock_state(self.today)
+        self.assertEqual((st["fitness"]["left"], st["fitness"]["today_room"], st["fitness"]["days_more"]), (100, 0, 2))
+        self.assertIn("at least 2 more workout days", st["fitness"]["message"])
+
+    def test_missed_weeks_dont_pile_up(self):
+        self.goal(since="2026-11-09")
+        self.fit.sync("2026-11-09", self.today)
+        self.assertEqual(self.roster.lock_state(self.today)["fitness"]["owed"], 150, "two missed weeks: still 150")
+
+    def test_a_missed_week_adds_two_15_minute_study_tasks_once(self):
+        self.goal()
+        self.fit.sync("2026-11-16", self.today)
+        self.roster.lock_state(self.today)
+        self.roster.lock_state(self.today)
+        extra = [t for t in self.roster.tasks_for(self.today) if t["name"].startswith("Extra")]
+        self.assertEqual(len(extra), 2)
+        self.assertTrue(all(t["counts"] == 1 and t["kind"] != "garmin" and 8 <= t["est_min"] <= 25 for t in extra))
 
     def test_a_week_that_made_it_doesnt_lock(self):
         self.goal()
@@ -270,35 +295,13 @@ class WeekTests(FitBase):
         self.g.add("2026-11-23 18:00:00", 150)  # all of it on Monday
         self.fit.sync("2026-11-23", self.today)
         v = self.fit.week_view(self.today)
-        self.assertEqual((v["total"], v["remaining"]), (30, 120), "only 30 of Monday's 150 count")
+        self.assertEqual((v["total"], v["remaining"]), (50, 100), "150 over 3 days: only 50 of Monday's 150 count")
 
-    def test_the_cap_can_never_fit_the_week_in_one_day(self):
-        g = self.fit._clean_goal({"on": True, "minutes": 150, "daily_cap": 500})
-        self.assertEqual(g["daily_cap"], 145)
-        self.assertEqual(self.fit._clean_goal({"minutes": 150, "daily_cap": 5})["daily_cap"], 22, "but reachable")
-
-    def test_a_missed_week_takes_two_days_to_make_up(self):
-        g = {"on": True, "minutes": 150, "daily_cap": 145, "metric": "activities", "lock": True}
-        self.db.set_setting("fitness_goal", {"current": g, "next": None, "next_from": "", "since": "2026-11-16"})
-        self.last_week(100)  # 50 short
-        self.g.add("2026-11-25 07:00:00", 90)  # Wednesday: a big catch-up
-        self.fit.sync("2026-11-16", self.today)
-        st = self.roster.lock_state(self.today)
-        self.assertEqual(st["fitness"]["left"], 5, "at most 45 of 50 count on one day")
-        self.assertEqual(st["fitness"]["today_room"], 0)
-        self.assertIn("from tomorrow", st["fitness"]["message"])
-        self.set_now(self.now + dt.timedelta(days=1))
-        self.fit.sync("2026-11-16", "2026-11-26")
-        self.assertIn("Any activity today (even 1 minute)", self.roster.lock_state(self.roster.today())["fitness"]["message"])
-        self.g.add("2026-11-26 07:00:00", 1)
-        self.fit.sync("2026-11-16", "2026-11-26")
-        self.assertIsNone(self.roster.lock_state(self.roster.today())["fitness"],
-                          "the last 5 waited a day: any activity (1 minute) clears them")
-
-    def test_small_shortfalls_still_need_two_days(self):
-        self.assertEqual(self.fit.pay_cap(3, 30), 2)
-        self.assertEqual(self.fit.pay_cap(50, 30), 30)
-        self.assertEqual(self.fit.pay_cap(50, 145), 45)
+    def test_at_least_two_workout_days(self):
+        self.assertEqual(self.fit._clean_goal({"minutes": 150, "days": 1})["days"], 2)
+        self.assertEqual(self.fit._clean_goal({"minutes": 150, "days": 1})["daily_cap"], 75)
+        self.assertEqual(self.fit._clean_goal({"minutes": 150, "days": 9})["daily_cap"], 22)
+        self.assertEqual(self.fit._clean_goal({"minutes": 150})["days"], 3, "three by default")
 
     def test_the_reminder_counts_the_rest_day(self):
         self.goal(since="2026-11-23")
@@ -307,10 +310,10 @@ class WeekTests(FitBase):
         title, body = self.fit.reminder(self.today)
         self.assertIn("≈ 24 min a day for the next 5 days", body)
         self.assertIn("Rest day taken (Tuesday)", body)
-        self.assertIn("At most 30 minutes count per day", body)
+        self.assertIn("At most 50 minutes count per day (150 over 3 workout days)", body)
 
     def test_the_reminder_starts_before_the_goal_does(self):
-        self.fit.set_goal({"on": True, "minutes": 150, "daily_cap": 30})
+        self.fit.set_goal({"on": True, "minutes": 150, "days": 3})
         self.g.add("2026-11-23 18:00:00", 10)
         self.g.add("2026-11-24 18:00:00", 10)
         self.fit.sync("2026-11-23", self.today)
@@ -369,6 +372,7 @@ class WeatherTests(FitBase):
         self.w = weather
         self.calls = []
         self.wave = 1.2
+        self.wind, self.wind_dir = 20, 90  # 20 km/h from the east: offshore at Scheveningen
 
         def fake(url, params):
             self.calls.append(url)
@@ -380,8 +384,8 @@ class WeatherTests(FitBase):
                                    "sea_surface_temperature": [10] * 24}}
             return {"hourly": {"time": hours, "temperature_2m": [9] * 24,
                                "precipitation": [0 if int(t[11:13]) < 16 else 2.0 for t in hours],
-                               "precipitation_probability": [10] * 24, "wind_speed_10m": [20] * 24,
-                               "wind_direction_10m": [225] * 24, "wind_gusts_10m": [30] * 24,
+                               "precipitation_probability": [10] * 24, "wind_speed_10m": [self.wind] * 24,
+                               "wind_direction_10m": [self.wind_dir] * 24, "wind_gusts_10m": [30] * 24,
                                "weather_code": [3] * 24}}
         weather._get = fake
 
@@ -390,8 +394,24 @@ class WeatherTests(FitBase):
         self.assertEqual(sug["best"]["name"], "Surfen")
         self.assertEqual(sug["best"]["windows"], [{"from": "10:00", "to": "14:00", "hours": 4}])
         self.assertIn("water 10 °C", sug["best"]["why"])
-        self.assertIn("wind 20 km/h ZW", sug["best"]["why"])
+        self.assertIn("wind 20 km/h O (offshore)", sug["best"]["why"])
         self.assertIn("Surfen 10:00–14:00", self.w.line(sug))
+
+    def test_onshore_wind_spoils_the_surf_but_calm_is_fine(self):
+        self.wind_dir = 250  # from the west-southwest: onshore
+        self.assertEqual(self.w.suggest(dt.datetime(2026, 11, 25, 9, 0))["best"]["name"], "Hardlopen")
+        self.wind = 6
+        self.db.set_setting("weather_cache", {})
+        sug = self.w.suggest(dt.datetime(2026, 11, 25, 9, 0))
+        self.assertEqual(sug["best"]["name"], "Surfen")
+        self.assertIn("(calm)", sug["best"]["why"])
+
+    def test_a_swell_minimum(self):
+        p = {"name": "Surf", "min_swell": 0.5}
+        h = {"temp": 9, "wind": 5, "wind_dir": 90, "rain": 0, "wave": 1.0, "period": 7, "water": 10, "swell": 0.3}
+        self.assertFalse(self.w.fits(p, h))
+        h["swell"] = 0.6
+        self.assertTrue(self.w.fits(p, h))
 
     def test_otherwise_the_next_preference(self):
         self.wave = 0.4
@@ -409,6 +429,8 @@ class WeatherTests(FitBase):
         c = self.w.clean({"place": "Kijkduin", "lat": "52.06", "lon": "4.22",
                           "prefs": [{"name": "Surf", "min_wave": "1", "max_wind": "", "indoor": False}, {"name": ""}]})
         self.assertEqual(c["prefs"], [{"name": "Surf", "type": "", "indoor": False, "min_wave": 1.0}])
+        c = self.w.clean({"lat": "52", "lon": "4", "prefs": [{"name": "Surf", "wind_from": ["E", "SE", "x", "O"]}]})
+        self.assertEqual(c["prefs"][0]["wind_from"], ["O", "ZO"], "English points accepted, kept once")
         with self.assertRaises(self.w.WeatherError):
             self.w.clean({"lat": "200", "lon": "4"})
 

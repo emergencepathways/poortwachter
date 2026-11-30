@@ -2,6 +2,26 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.10.0] - 2026-11-30
+
+### Changed
+- **Workout days set the daily cap.** The weekly goal now has a number of workout days (default 3, at least 2): at
+  most goal ÷ days minutes count per day (150 over 3 days = 50 a day), so the week can never be done in one day.
+- **A missed week starts over.** Steam stays locked, whatever the study, until the whole goal is done again over at
+  least the workout days (150 minutes over 3 days); those minutes don't count toward the new week. Missed weeks don't
+  pile up: the most owed is one week's goal. The next day also gets 2 extra study tasks of about 15 minutes (study
+  still carries over as usual). The emergency key opens everything, for a broken watch or a failed sync.
+- **Weather: wind direction and calm, per sport.** Each activity has its own good weather: air temperature, rain, a
+  top wind speed, good wind directions (offshore for surfing: north-east to south-east at Scheveningen) and a calm
+  speed below which any direction is fine, plus wave height, swell height, wave period and water temperature. The
+  suggestion shows wind speed and direction, and whether it's offshore or calm. Activities are edited as cards and can
+  be reordered.
+
+### Added
+- **A walkthrough for the fitness plan** (Settings → Garmin → Set up / Change my fitness plan, and a prompt on the
+  Today page until it's done): the Garmin key, the weekly goal and workout days, what a missed week means, play time
+  for activity, and the weather spot.
+
 ## [4.9.0] - 2026-11-30
 
 ### Changed

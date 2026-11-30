@@ -31,7 +31,8 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "category_caps", "event_minimum_activity", "plan_days_ahead", "bw_site", "languagetool",
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
             "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
-            "garmin_api_key", "fitness_goal", "fitness_rewards", "weather"}
+            "garmin_api_key", "fitness_goal", "fitness_rewards", "weather",
+            "fitness_setup_dismissed"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -164,6 +165,8 @@ def api_state(h, m):
         "history": roster.history(21),
         "emergency_30d": unlocks,
         "fitness": fitness.week_view(t) if fitness.key_set() or fitness.goal_for(fitness.week_start(t))["on"] else None,
+        "fitness_setup": {"set_up": bool(db.get_setting("fitness_goal")),
+                          "dismissed": bool(db.get_setting("fitness_setup_dismissed"))},
         "categories": CATEGORIES,
         "kinds": KINDS,
     }
@@ -688,6 +691,8 @@ def api_settings_save(h, m):
         if key == "fitness_goal":  # from next Monday
             fitness.set_goal(value or {})
             continue
+        if key == "fitness_setup_dismissed":
+            value = bool(value)
         if key == "weather":
             value = weather.clean(value or {})
             db.set_setting("weather_cache", {})

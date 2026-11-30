@@ -52,9 +52,11 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key
   bypasses. Pace: 6 active days (one rest day). Rewards: activity minutes × ratio (cap per day) extend play in
   play-time mode, from the next day. Exercise (Garmin tasks, category exercise) is a second lock, never study time:
-  out of the budget, the pool, play rounds, replacements and carryover. At most daily_cap minutes count per day
-  (default 30, ≤ goal − 5); a missed week is made up over ≥ 2 days (pay_cap: all but CARRY_MIN=5, then any activity
-  on a later day clears the rest). Daily reminder from 09:00, also before the goal starts. Weather (weather.py):
+  out of the budget, the pool, play rounds, replacements and carryover. Workout days per week (default 3, min 2) set
+  daily_cap = ceil(goal ÷ days). A missed week resets: the whole goal is owed (not stacked) over ≥ the workout days,
+  Steam locked whatever the study, and the next day gets 2 extra ~15-min study tasks (once per missed week). Fitness
+  plan walkthrough in the UI. Weather prefs per sport: calm speed (any direction), good wind directions (offshore),
+  top speed, waves/swell/period/water. Daily reminder from 09:00, also before the goal starts. Weather (weather.py):
   Open-Meteo forecast + marine API, no key, credited in the UI; her ordered activity preferences pick the suggestion. The emergency key still opens the day (she
   may limit its uses in this mode later).
   Change them only when she asks, and update tests + CHANGELOG together.
