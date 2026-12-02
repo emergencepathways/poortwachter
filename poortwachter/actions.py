@@ -24,6 +24,8 @@ def _today_task(task_id):
         raise ActionError("Reveal the mystery task first.")
     if t["status"] == "done":
         raise ActionError("Already done.")
+    if t["status"] == "skipped":
+        raise ActionError("This task was skipped today (play-time mode): it doesn't count any more.")
     return t
 
 
@@ -184,6 +186,11 @@ def finish_timer(task_id, note):
     secs = float(t["progress"].get("seconds", 0))
     if secs < need:
         raise ActionError(f"The timer isn't finished: {int(secs // 60)} of {need // 60} minutes.")
+    if t["params"].get("homework"):
+        from . import homework
+        msg = homework.task_check(t)
+        if msg:
+            raise ActionError(msg)
     shot = t["progress"].get("screenshot")
     if screenshot_mode(t) == "required" and not shot:
         raise ActionError("Add a screenshot of your results first (this task asks for one; Settings → Study time).")

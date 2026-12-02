@@ -124,6 +124,8 @@ class PlayTests(ReserveBase):
         super().setUp()
         self.db.set_setting("playtime", {"on": True, "was": True, "from": self.today})
         self.finish_study()
+        self.lock()  # opens the first hour (the roster's minutes over 90 are tested in test_skip.py)
+        self.db.connect().execute("DELETE FROM reserve_ledger WHERE kind = 'over_plan'")
 
     def lock(self):
         return self.roster.lock_state(self.today)

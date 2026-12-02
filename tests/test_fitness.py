@@ -490,6 +490,8 @@ class RewardTests(FitBase):
         for t in self.roster.tasks_for(self.today):
             if t["counts"]:
                 self.roster.complete(t["id"], {})
+        self.roster.lock_state(self.today)  # opens the first hour (minutes planned over 90 are tested elsewhere)
+        self.db.connect().execute("DELETE FROM reserve_ledger WHERE kind = 'over_plan'")
 
     def test_activity_goes_into_the_reserve_up_to_the_cap(self):
         from poortwachter import reserve

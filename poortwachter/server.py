@@ -16,7 +16,8 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (__version__, actions, alerts, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
+from . import (__version__, actions, alerts, config, db, events, fitness, grammar, homework, ical, oefenen, play, pto,
+               roster,
                reserve, speech, weather,
                textbook,
                verify_anki, verify_boekenwurm)
@@ -32,7 +33,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
             "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
             "garmin_api_key", "fitness_goal", "fitness_rewards", "weather",
-            "fitness_setup_dismissed", "theme", "alerts"}
+            "fitness_setup_dismissed", "theme", "alerts", "italki_homework"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -134,6 +135,7 @@ def settings_view():
         "ical_rules": db.get_setting("ical_rules"),
         "textbook_minutes": db.get_setting("textbook_minutes"),
         "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
+        "italki_homework": homework.settings(),
         "playtime": play.view(),
         "theme": theme(),
         "alerts": alerts.setting(),
@@ -176,6 +178,7 @@ def api_state(h, m):
         "emergency_30d": unlocks,
         "fitness": fitness.week_view(t) if fitness.key_set() or fitness.goal_for(fitness.week_start(t))["on"] else None,
         "reserve": reserve.balance(),
+        "homework": homework.view(t),
         "playtime_on": play.on(t) or play.on(tm),
         "fitness_setup": {"set_up": bool(db.get_setting("fitness_goal")),
                           "dismissed": bool(db.get_setting("fitness_setup_dismissed"))},
@@ -288,6 +291,59 @@ def api_play_extend(h, m):
 def api_play_skip_reserve(h, m):
     play.skip_reserve()
     return api_state(h, m)
+
+
+@route("POST", r"/api/play/skip")
+def api_play_skip(h, m):
+    play.skip_rest()
+    return api_state(h, m)
+
+
+@route("GET", r"/api/homework")
+def api_homework(h, m):
+    return homework.view()
+
+
+@route("POST", r"/api/homework")
+def api_homework_add(h, m):
+    b = h.json()
+    vocab = b.get("vocab") or []
+    if isinstance(vocab, str):
+        vocab = [line for line in vocab.splitlines() if line.strip()]
+    homework.create(b.get("items"), b.get("due") or None, b.get("title", ""), vocab)
+    if b.get("from_doc"):
+        homework.mark_doc_seen()
+    return homework.view()
+
+
+@route("POST", r"/api/homework/check_doc")
+def api_homework_check(h, m):
+    homework.check_doc()
+    return homework.view()
+
+
+@route("POST", r"/api/homework/dismiss")
+def api_homework_dismiss(h, m):
+    homework.mark_doc_seen()
+    return homework.view()
+
+
+@route("POST", r"/api/homework/(\d+)/tick")
+def api_homework_tick(h, m):
+    homework.tick(int(m.group(1)), h.json().get("done", 0))
+    return homework.view()
+
+
+@route("POST", r"/api/homework/(\d+)/due")
+def api_homework_due(h, m):
+    homework.change_due(int(m.group(1)), str(h.json().get("due", "")))
+    return homework.view()
+
+
+@route("POST", r"/api/homework/(\d+)/close")
+def api_homework_close(h, m):
+    homework.close(int(m.group(1)))
+    return homework.view()
 
 
 @route("POST", r"/api/play/bank")
@@ -790,6 +846,14 @@ def api_settings_save(h, m):
         if key == "playtime":  # from the next day; play.set_mode keeps today's mode
             play.set_mode(bool((value or {}).get("on")) if isinstance(value, dict) else bool(value))
             continue
+        if key == "italki_homework":  # applies to tasks made from the next day on
+            v, old = value or {}, homework.settings()
+            doc = str(v.get("doc", old["doc"]) or "").strip()
+            if doc:
+                homework.export_url(doc)  # a Google Docs link, or a clear error
+            value = {"doc": doc, "minutes": max(5, min(int(v.get("minutes", old["minutes"])), 120)),
+                     "min_per_item": max(2, min(int(v.get("min_per_item", old["min_per_item"])), 60)),
+                     "deck": (str(v.get("deck", old["deck"]) or "italki").strip() or "italki")[:80]}
         if key == "oefenen_nl_screenshot":
             value = value if value in actions.SCREENSHOT_MODES else "optional"
             _set_site_param("oefenen.nl", "screenshot", value)
@@ -1158,6 +1222,7 @@ class Handler(BaseHTTPRequestHandler):
         except HTTPError as e:
             self.send_json({"error": e.message}, e.status)
         except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError, fitness.FitnessError,
+                homework.HomeworkError,
                 weather.WeatherError,
                 verify_boekenwurm.BWError, events.EventError, pto.PTOError, grammar.GrammarError,
                 ical.ICalError, oefenen.OefenError, ValueError) as e:
@@ -1188,6 +1253,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "Not found."}, 404)
                 return
             self.send_file(p)
+            return
+        mh = re.match(r"^/files/homework/(\d+)/anki\.txt$", path)
+        if mh:
+            try:
+                data = homework.anki_file(int(mh.group(1))).encode()
+            except homework.HomeworkError:
+                self.send_json({"error": "Not found."}, 404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="italki-words-{mh.group(1)}.txt"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         if path == "/calendar.ics":
             data = ical.plan_ics().encode()

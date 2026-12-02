@@ -253,13 +253,15 @@ class Watchdog(threading.Thread):
 
 
 class Jobs(threading.Thread):
-    """Background chores, whoever is logged in: calendar import (hourly), Garmin activity (every 10 minutes)."""
+    """Background chores, whoever is logged in: calendar import (hourly), Garmin activity (every 10 minutes), the
+    italki homework doc (every 3 hours: new homework is only suggested)."""
     daemon = True
 
     def __init__(self):
         super().__init__(name="jobs")
         self.stop = threading.Event()
         self.last_sync = 0
+        self.last_doc = 0
 
     def run(self):
         self.stop.wait(20)
@@ -272,6 +274,13 @@ class Jobs(threading.Thread):
                     ical.sync()
             except Exception as e:  # noqa: BLE001
                 db.log("calendar-error", repr(e)[:300])
+            try:
+                from . import homework
+                if now - self.last_doc > 3 * 3600 and homework.settings()["doc"]:
+                    self.last_doc = now
+                    homework.check_doc()
+            except Exception as e:  # noqa: BLE001
+                db.log("homework-error", repr(e)[:300])
             try:
                 fitness.auto_sync()  # Garmin: this week and last, every 10 minutes
             except Exception as e:  # noqa: BLE001

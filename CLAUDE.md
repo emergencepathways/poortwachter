@@ -11,7 +11,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   `watchdog.py` (closes Steam; `Jobs` runs calendar import), `server.py` (local web app + JSON API
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
   `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `reserve.py` (earned play time), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
-  one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises).
+  one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises), `homework.py` (italki homework: checklist, the
+  teacher's Google Doc).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
   verifier stays in memory) → Boekenwurm, where the owner clicks Allow → `/boekenwurm/linked` → `link_finish()`
@@ -47,6 +48,10 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   tones + espeak-ng voice, nl default, via paplay/pw-play/aplay; notifications hide behind fullscreen games); at 0 Steam is closed at once and a fresh round of ≥ 90 min (tasks.round ≥ 1, counts 0, today only, no
   Anki / BW cards / BW diary, editable while it keeps 90 min) earns the next hour. BW reading in a round (max one)
   counts only reading on top of a baseline taken when the round appears (progress.since).
+  The day's roster over its gate (play.gate: 90, 45 on Sat/Sun): done in full = the minutes planned over the gate
+  when the day began (rosters.planned_min, set at freeze) into the reserve 1:1 (over_plan, once); once the gate's
+  worth is done, play.skip_rest drops the rest (status skipped, counts 0: no carryover, day complete, no reserve;
+  exercise never skipped).
   Reserve (reserve.py, ledger in reserve_ledger, cap 6 h, earned in any mode): 90 BW cards +45/day; BW pages beyond
   today's reading tasks +5/page max 30/day; Anki top-level deck finished today (reviewed, nothing due; new cards
   don't count) +15, 2/day; bonus tasks done after the study half their time max 60/day; Garmin activity rewards.
@@ -55,6 +60,12 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   added time comes back in full if less than it was played, else minus 5 % (UNUSED_FEE); tenths of minutes kept. Bank a
   waiting round once a day (play_bank): done = +90 to the reserve, Steam stays shut, next round drawn. A missed
   fitness week empties it.
+  italki homework (homework.py): starts the day after it's added, due the day before the next italki lesson (else
+  a week); each day's share = ceil(left ÷ working days left), after the due day all that's left; the day's task is
+  a timer (params.homework) needing the set minutes + the share ticked; never carried over; closing applies from
+  tomorrow; new words = one more item, done once each is on an Anki note. The teacher's Google Doc (shared by link,
+  read via its HTML export every 3 h) only suggests new homework (screenshots under a "homework" heading, "woord -
+  meaning" lines under "vocabulary"); she confirms the number. Never commit the doc or its contents.
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key

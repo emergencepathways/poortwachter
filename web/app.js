@@ -75,7 +75,7 @@ function kindSummary(t) {
       const parts = [p.minutes ? `${p.minutes} min` : '', p.km ? `${p.km} km` : ''].filter(Boolean);
       return `${parts.join(' or ')} of ${p.activity_type ? p.activity_type.replace(/_/g, ' ') : 'activity'}${p.single ? ' in one go' : ''} (Garmin)`;
     }
-    case 'timer': return `${p.minutes} min timer${p.note_words ? ` + ${p.note_words}-word note` : ''}${p.screenshot === 'required' ? ' + screenshot' : p.screenshot === 'optional' ? ' (screenshot optional)' : ''}`;
+    case 'timer': return `${p.minutes} min timer${p.homework ? ` + ${p.share} homework item${p.share === 1 ? '' : 's'} ticked off` : ''}${p.note_words ? ` + ${p.note_words}-word note` : ''}${p.screenshot === 'required' ? ' + screenshot' : p.screenshot === 'optional' ? ' (screenshot optional)' : ''}`;
     case 'note': return `${p.min_words}+ words in Dutch${p.prompt_set === 'diary' ? ' · diary prompt' : ''}`;
     case 'recording': { const s = p.min_seconds || 60; return `Record ${s < 60 ? s + ' s' : Math.round(s / 60 * 10) / 10 + ' min'}`; }
     case 'textbook': return 'Oefenen: one question at a time';
@@ -264,11 +264,13 @@ function taskCard(t, { planner = false } = {}) {
   if (t.source === 'carry') chips.push('<span class="chip carry">carried over</span>');
   if (t.source === 'event') chips.push(`<span class="chip">📅 session${t.time ? ' ' + esc(t.time) : ''}</span>`);
   if (t.source === 'core') chips.push('<span class="chip">core</span>');
-  if (t.round) chips.push(`<span class="chip">play round ${t.round}</span>`);
+  if (t.source === 'homework') chips.push('<span class="chip">📝 italki homework</span>');
+  if (t.status === 'skipped') chips.push('<span class="chip">skipped</span>');
+  else if (t.round) chips.push(`<span class="chip">play round ${t.round}</span>`);
   else if (!t.counts) chips.push('<span class="chip bonus">bonus</span>');
   if (t.blocked) chips.push('<span class="chip carry" title="' + esc(t.blocked) + '">⚠ not possible right now</span>');
   return `
-    <button class="task ${t.status === 'done' ? 'done' : ''} ${mystery ? 'mystery' : ''}" style="${catVar(t.category)}" data-task="${t.id}" ${planner ? 'disabled' : ''}>
+    <button class="task ${t.status === 'done' ? 'done' : ''} ${t.status === 'skipped' ? 'skipped' : ''} ${mystery ? 'mystery' : ''}" style="${catVar(t.category)}" data-task="${t.id}" ${planner || t.status === 'skipped' ? 'disabled' : ''}>
       <div class="name">${mystery ? '❓ Mystery task' : esc(t.name)}</div>
       <div class="prog">${mystery ? 'Revealed when you start it.' : esc(kindSummary(t))}</div>
       ${progLine ? `<div class="prog">${esc(progLine)}</div>` : ''}
@@ -283,7 +285,8 @@ async function viewToday() {
   const D = S.state.today;
   const gating = D.tasks.filter((t) => t.counts && t.category !== 'exercise');
   const moves = D.tasks.filter((t) => t.counts && t.category === 'exercise');
-  const bonus = D.tasks.filter((t) => !t.counts && !t.round);
+  const bonus = D.tasks.filter((t) => !t.counts && !t.round && t.status !== 'skipped');
+  const skipped = D.tasks.filter((t) => t.status === 'skipped');
   const P = S.state.lock.play || {};
   const rounds = {};
   D.tasks.filter((t) => t.round).forEach((t) => { (rounds[t.round] = rounds[t.round] || []).push(t); });
@@ -304,8 +307,11 @@ async function viewToday() {
     ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
     ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
     ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
+    ${homeworkCard(S.state.homework)}
+    ${gateCard(P, gating)}
     <div class="section-title"><h2>Study before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
     ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">No study planned today.</div>'}
+    ${skipped.length ? `<p class="hint" style="margin-top:10px">Skipped to open Steam sooner (they don't count and don't carry over):</p><div class="tasks">${skipped.map((t) => taskCard(t)).join('')}</div>` : ''}
     ${moves.length ? `<div class="section-title"><h2>🏃 Exercise: its own lock</h2><span class="muted">${moves.filter((t) => t.status === 'done').length}/${moves.length} done · not part of the study time</span></div>
     <div class="tasks">${moves.map((t) => taskCard(t)).join('')}</div>` : ''}
     <div class="section-title"><h2>Bonus practice</h2><span class="muted">doesn't affect Steam</span></div>
@@ -324,6 +330,11 @@ async function viewToday() {
   if (editRound) await wireRound();
   if ($('#wx')) loadWeather();
   wireReserve();
+  wireHomework();
+  if ($('#skip-rest')) $('#skip-rest').onclick = (e) => guard(async () => {
+    if (!confirm(`Skip the rest of today's study and open Steam now? The ${fmtMin(P.left_min || 0)} left are dropped: they don't count and don't carry over, and they earn no reserve time.`)) return;
+    await post('/api/play/skip'); toast('Skipped. Steam is open.'); viewToday();
+  }, e.target);
   if ($('#fit-go')) $('#fit-go').onclick = async () => { await loadSettings(); fitnessSetup(); };
   if ($('#fit-later')) $('#fit-later').onclick = (e) => guard(async () => { await post('/api/settings', { fitness_setup_dismissed: true }); viewToday(); }, e.target);
   $('#add-bonus').onclick = (e) => guard(async () => { await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value, bonus: true }); viewToday(); }, e.target);
@@ -332,6 +343,76 @@ async function viewToday() {
     await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value });
     viewToday();
   }, e.target);
+}
+
+// -- play-time mode: the day's roster over its gate (90 min; 45 on weekends): reserve for the extra, or skip the rest
+function gateCard(P, gating) {
+  if (P.phase !== 'study' || P.round !== 0 || !P.gate) return '';
+  const planned = gating.reduce((n, t) => n + t.est_min, 0);
+  const left = gating.filter((t) => t.status !== 'done').reduce((n, t) => n + t.est_min, 0);
+  P.left_min = left;
+  if (planned <= P.gate && !P.can_skip) return '';
+  return `<div class="card gatecard"><h2 style="margin:0 0 4px">⏩ Today's plan: ${fmtMin(planned)} of study <span class="muted" style="font-weight:500;font-size:.9rem">(the gate is ${P.gate} min${P.gate < 90 ? ' on weekends' : ''})</span></h2>
+    <p class="muted" style="margin:0">${P.over ? `Finish all of it and the <b>${fmtMin(P.over)}</b> planned over the gate go into your reserve, 1 for 1 (tasks added today don't count). ` : ''}Or, once ${P.gate} minutes are done, skip the rest and open Steam sooner: skipped tasks are dropped, with no reserve time for them.</p>
+    <div class="row" style="margin-top:8px">${P.can_skip ? `<button class="warm" id="skip-rest">Skip the rest (${fmtMin(left)}) and open Steam</button>` : `<span class="hint">${fmtMin(P.done_min || 0)} of ${P.gate} min done so far.</span>`}</div></div>`;
+}
+
+// -- italki homework: a checklist spread over the days until the next lesson (homework.py)
+function hwDue(day) { return fmtDate(day); }
+function hwItem(h, { compact = false } = {}) {
+  const boxes = Array.from({ length: h.items }, (_, i) => `<label class="hwbox" title="Exercise ${i + 1}"><input type="checkbox" data-hw-tick="${h.id}" data-i="${i}" ${i < h.done ? 'checked' : ''}><span>${i + 1}</span></label>`).join('');
+  const words = h.vocab.length ? `<p class="hwwords">${h.vocab_ok ? '✓' : '○'} <b>${h.vocab.length} new word${h.vocab.length === 1 ? '' : 's'}</b> ${h.vocab_ok ? 'are in Anki' : `<span class="muted">(${h.vocab.map(([d]) => esc(d)).join(', ')})</span> · <a href="/files/homework/${h.id}/anki.txt" download>Download for Anki</a> <span class="hint">(Anki → File → Import; ticked off by itself once they're in)</span>`}</p>` : '';
+  const started = h.start <= S.state.today.day;
+  return `<div class="hw">
+    <div class="row" style="justify-content:space-between"><b>${esc(h.title || 'Homework')}</b><span class="muted">${h.done_total}/${h.total} done · due ${esc(hwDue(h.due))}${started ? (h.today_task ? (h.today ? ` · <b>${h.today} more today</b>` : ' · <span class="ok">today ✓</span>') : '') : ` · starts ${esc(fmtDate(h.start))}`}</span></div>
+    ${h.items ? `<div class="hwboxes">${boxes}</div>` : ''}${words}
+    ${compact ? '' : `<div class="row hwactions"><label class="small muted">Due <input type="date" data-hw-due="${h.id}" value="${h.due}" min="${h.start > S.state.today.day ? h.start : S.state.today.day}"></label><button class="ghost small" data-hw-close="${h.id}" title="Done in class, or dropped: nothing more is asked from tomorrow (today's task stays)">Close from tomorrow</button></div>`}</div>`;
+}
+function homeworkCard(H) {
+  if (!H) return '';
+  const sg = H.suggestion;
+  const list = H.homework.length ? `<div class="hw-list">${H.homework.map((h) => hwItem(h)).join('')}</div>` : '<p class="muted" style="margin:4px 0">No homework open.</p>';
+  const suggest = sg ? `<div class="card hw-sugg"><b>New in the homework doc:</b> ${sg.new_images ? `${sg.new_images} screenshot${sg.new_images === 1 ? '' : 's'}` : ''}${sg.new_images && sg.new_vocab.length ? ' and ' : ''}${sg.new_vocab.length ? `${sg.new_vocab.length} new word${sg.new_vocab.length === 1 ? '' : 's'}` : ''}${sg.has_homework_heading ? '' : ' <span class="hint">(no "homework" heading found, so every screenshot counted)</span>'}.
+      <div class="row" style="margin-top:6px"><button id="hw-from-doc">Add as homework…</button><button class="ghost small" id="hw-dismiss">Not homework</button></div></div>` : '';
+  return `<div class="card hwcard"><div class="row" style="justify-content:space-between"><h2 style="margin:0">📝 italki homework</h2>
+      <div class="row">${H.doc ? `<a class="small" href="${esc(H.doc)}" target="_blank" rel="noopener">Open the doc ↗</a><button class="ghost small" id="hw-check">Check the doc</button>` : '<a class="small muted" href="#settings">Add the doc link in Settings</a>'}<button class="ghost small" id="hw-add">+ Add homework</button></div></div>
+    ${suggest}${list}<div id="hw-form"></div></div>`;
+}
+function hwForm(pre = {}) {
+  const H = S.state.homework;
+  $('#hw-form').innerHTML = `<div class="card" style="margin-top:8px"><h3 style="margin-top:0">Add homework</h3>
+    <div class="row"><label>Exercises <input type="number" id="hwf-items" min="0" max="60" value="${pre.items ?? ''}" style="max-width:90px"></label>
+      <label>Due <input type="date" id="hwf-due" value="${pre.due || H.due_default}" min="${S.state.today.day}"></label>
+      <label style="flex:1">Name (optional) <input type="text" id="hwf-title" placeholder="e.g. Hoofdstuk 4" value="${esc(pre.title || '')}"></label></div>
+    <p class="hint">It starts tomorrow and is spread over the days until it's due${H.lesson ? `: by default the day before your next italki lesson (${esc(hwDue(H.lesson))})` : ' (no italki lesson in the calendar, so a week)'}. ${pre.fromDoc ? 'The number is the screenshots found: change it if one exercise takes two.' : ''}</p>
+    <label for="hwf-vocab">New words, one per line: <code>woord - meaning</code> (optional)</label><textarea id="hwf-vocab" rows="3" lang="nl">${esc((pre.vocab || []).map(([d, e]) => `${d} - ${e}`).join('\n'))}</textarea>
+    <div class="row"><button id="hwf-save">Add</button><button class="ghost" id="hwf-cancel">Cancel</button></div></div>`;
+  $('#hwf-cancel').onclick = () => { $('#hw-form').innerHTML = ''; };
+  $('#hwf-save').onclick = (e) => guard(async () => {
+    const H2 = await post('/api/homework', { items: +$('#hwf-items').value || 0, due: $('#hwf-due').value, title: $('#hwf-title').value, vocab: $('#hwf-vocab').value, from_doc: !!pre.fromDoc });
+    S.state.homework = H2; toast('Homework added: it starts tomorrow.'); viewToday();
+  }, e.target);
+}
+async function hwAction(fn) {
+  try { const H = await fn(); if (S.state) S.state.homework = H; $$('.hw-list').forEach((el) => { el.innerHTML = H.homework.filter((h) => !el.dataset.only || +el.dataset.only === h.id).map((h) => hwItem(h, { compact: !!el.dataset.only })).join(''); }); }
+  catch (e) { toast(e.message, true); if (S.view === 'today') viewToday(); }
+}
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.matches && t.matches('input[data-hw-tick]')) hwAction(() => post(`/api/homework/${t.dataset.hwTick}/tick`, { done: t.checked ? +t.dataset.i + 1 : +t.dataset.i }));
+  if (t.matches && t.matches('input[data-hw-due]')) hwAction(() => post(`/api/homework/${t.dataset.hwDue}/due`, { due: t.value }));
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-hw-close]');
+  if (b && confirm('Close this homework? Nothing more is asked from tomorrow; today\'s task stays.')) hwAction(() => post(`/api/homework/${b.dataset.hwClose}/close`));
+});
+function wireHomework() {
+  const H = S.state.homework;
+  if (!H) return;
+  if ($('#hw-add')) $('#hw-add').onclick = () => hwForm();
+  if ($('#hw-check')) $('#hw-check').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/check_doc'); if (!S.state.homework.suggestion) toast('Nothing new in the doc.'); viewToday(); }, e.target);
+  if ($('#hw-dismiss')) $('#hw-dismiss').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/dismiss'); viewToday(); }, e.target);
+  if ($('#hw-from-doc')) $('#hw-from-doc').onclick = () => hwForm({ items: H.suggestion.new_images, vocab: H.suggestion.new_vocab, due: H.suggestion.due, fromDoc: true });
 }
 
 // -- Garmin activity this week (weekly goal, daily cap, pace, minutes a day still needed) + weather suggestion
@@ -680,7 +761,11 @@ function panelTimer(t) {
   const videos = vids.length ? `<div class="card"><h3 style="margin-top:0">Follow along</h3>
     <ul class="vids">${vids.map((v, i) => `<li class="${i === pick ? 'pick' : ''}"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>${v.channel ? ` <span class="muted">· ${esc(v.channel)}</span>` : ''}${v.minutes ? ` <span class="chip">${v.minutes} min</span>` : ''}${i === pick ? ' <span class="chip bonus">today\'s pick</span>' : ''}${v.for ? `<div class="hint" style="margin:2px 0 0">${esc(v.for)}</div>` : ''}</li>`).join('')}</ul>
     <p class="hint">Free on YouTube; it opens in your browser. Start the timer here first: it keeps running while this panel stays open. Go gently, and stop if something hurts.</p></div>` : '';
-  openPanel(`${panelHead(t)}${site}${videos}
+  const hw = p.homework && S.state && S.state.homework ? S.state.homework.homework.find((h) => h.id === p.homework) : null;
+  const hwBox = p.homework ? `<div class="card"><h3 style="margin-top:0">Today: ${p.share} item${p.share === 1 ? '' : 's'} <span class="muted" style="font-weight:500">+ ${p.minutes} minutes on the timer</span></h3>
+      <div class="hw-list" data-only="${p.homework}">${hw ? hwItem(hw, { compact: true }) : '<p class="muted">This homework is closed or finished.</p>'}</div>
+      <p class="hint">Tick each exercise as you finish it. Doing more than today's share means less on the coming days.</p></div>` : '';
+  openPanel(`${panelHead(t)}${site}${videos}${hwBox}
     <div class="card">
       <div class="clock" id="clock">${fmtClock(Math.max(need - secs, 0))}</div>
       <div class="bar"><span id="tbar" style="width:${Math.min(100, secs / need * 100)}%"></span></div>
@@ -1905,6 +1990,14 @@ async function viewSettings() {
           <label for="oefnl-shot" style="margin-top:10px">Oefenen.nl: screenshot of your results</label>
           <select id="oefnl-shot">${[['off', 'Not asked'], ['optional', 'Optional: can be added'], ['required', 'Required before the task counts']].map(([v, l]) => `<option value="${v}" ${(s.oefenen_nl_screenshot || 'optional') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <p class="hint">Oefenen.nl has no way for Poortwachter to check your work, so this is the proof. Applies from tomorrow; today's task keeps its rule.</p>
+          <h3 style="margin:16px 0 4px">📝 italki homework</h3>
+          <label for="hw-doc">Your teacher's homework doc (Google Docs link)</label>
+          <input type="url" id="hw-doc" value="${esc((s.italki_homework || {}).doc || '')}" placeholder="https://docs.google.com/document/d/…">
+          <p class="hint">It has to be shared as "Anyone with the link can view". Every 3 hours (or with "Check the doc" on Today) Poortwachter counts the screenshots under a "homework" heading and reads "woord - meaning" lines under a "vocabulary" heading. What it finds is only suggested: you confirm the number of exercises.</p>
+          <div class="row"><label>Timer minutes a day <input type="number" id="hw-min" min="5" max="120" step="5" value="${(s.italki_homework || {}).minutes || 20}" style="max-width:90px"></label>
+            <label>Minutes per exercise <input type="number" id="hw-per" min="2" max="60" value="${(s.italki_homework || {}).min_per_item || 10}" style="max-width:90px"></label>
+            <label>Anki deck for new words <input type="text" id="hw-deck" value="${esc((s.italki_homework || {}).deck || 'italki')}" style="max-width:160px"></label></div>
+          <p class="hint">Each day's homework task needs its timer minutes and that day's share of exercises ticked off. Minutes per exercise only sets how long the task is estimated to take. Changes apply from tomorrow's task.</p>
           <div class="row" style="margin-top:10px"><button id="st-save">Save</button></div>
           <hr>
           <p class="muted">Recommended plan: every weekday the textbook and Boekenwurm reading; Anki as the daily review, except a set of 30 Boekenwurm flashcards on Wednesday and Saturday; the Boekenwurm diary every other day.</p>
@@ -2036,7 +2129,7 @@ async function viewSettings() {
     toast('Theme saved.');
   });
   $('#st-save').onclick = (e) => guard(async () => {
-    await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
+    await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value, italki_homework: { doc: $('#hw-doc').value.trim(), minutes: +$('#hw-min').value || 20, min_per_item: +$('#hw-per').value || 10, deck: $('#hw-deck').value.trim() } });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
   }, e.target);
   const saveAlerts = () => post('/api/settings', { alerts: { voice: $('#al-voice').value, volume: +$('#al-vol').value } });

@@ -73,7 +73,7 @@ class RoundTests(PlayBase):
     def test_the_roster_earns_the_first_hour(self):
         st = self.lock()
         self.assertFalse(st["unlocked"])
-        self.assertEqual(st["play"], {"phase": "study", "round": 0, "earns": 3600})
+        self.assertEqual((st["play"]["phase"], st["play"]["round"], st["play"]["earns"]), ("study", 0, 3600))
         self.finish_roster()
         st = self.lock()
         self.assertTrue(st["unlocked"])

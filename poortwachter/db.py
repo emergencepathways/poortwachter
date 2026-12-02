@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS reserve_ledger (    -- the reserve of play time: ever
     note    TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS reserve_ledger_day ON reserve_ledger (day, kind);
+CREATE TABLE IF NOT EXISTS homework (          -- italki homework: a checklist due before the next lesson
+    id        INTEGER PRIMARY KEY,
+    created   REAL NOT NULL,
+    start     TEXT NOT NULL,                   -- the first day it is asked (the day after it was added)
+    due       TEXT NOT NULL,                   -- the last day to work on it (by default the day before the lesson)
+    title     TEXT NOT NULL DEFAULT '',
+    items     INTEGER NOT NULL,                -- exercises
+    done      INTEGER NOT NULL DEFAULT 0,      -- exercises ticked off
+    vocab     TEXT NOT NULL DEFAULT '[]',      -- [[dutch, english], ...]: one more item, done once they're in Anki
+    vocab_ok  INTEGER NOT NULL DEFAULT 0,
+    closed    TEXT                             -- closed from this day on (never today: that would weaken it)
+);
 CREATE TABLE IF NOT EXISTS play_bank (           -- the one round a day that was banked into the reserve
     day   TEXT PRIMARY KEY,
     round INTEGER NOT NULL
@@ -415,7 +427,10 @@ DEFAULT_SETTINGS = {
     "offline_days": "pause",         # a day the computer is off all day: "pause" (like a free day) or "missed"
     "oefenen_nl_screenshot": "optional",
     # Play-time mode (experimental): {"on", "was", "from"}; a change applies from the next day, "was" until then.
-    "playtime": {"on": False, "was": False, "from": ""},  # Oefenen.nl proof: "off", "optional" or "required" (from the next day)
+    "playtime": {"on": False, "was": False, "from": ""},
+    # italki homework: Lucy's Google Doc (shared by link), minutes of work a day, minutes per exercise, Anki deck.
+    "italki_homework": {"doc": "", "minutes": 20, "min_per_item": 10, "deck": "italki"},
+    "italki_doc_seen": {},           # what the doc held at the last check: {"images", "vocab"}  # Oefenen.nl proof: "off", "optional" or "required" (from the next day)
 }
 
 
@@ -497,6 +512,9 @@ def _migrate(conn):
     if "extra" not in _columns(conn, "play_rounds"):  # reserve time added to an hour, and whether it was offered
         conn.execute("ALTER TABLE play_rounds ADD COLUMN extra REAL NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE play_rounds ADD COLUMN asked INTEGER NOT NULL DEFAULT 0")
+    if "planned_min" not in _columns(conn, "rosters"):  # study minutes on the roster when the day began; a skip
+        conn.execute("ALTER TABLE rosters ADD COLUMN planned_min INTEGER")
+        conn.execute("ALTER TABLE rosters ADD COLUMN skipped_at REAL")
     if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round
         conn.execute("ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0")
     if "time" not in _columns(conn, "tasks"):

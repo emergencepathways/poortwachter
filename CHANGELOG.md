@@ -2,6 +2,27 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.20.0] - 2026-12-02
+
+### Added
+- italki homework (homework.py): a checklist of exercises, spread over the days until it's due (by default the day
+  before the next italki lesson in the calendar; a week when there is none). It starts the day after it's added.
+  Each morning the day's share is what's left divided by the working days left, rounded up (free days don't count),
+  so doing more today asks less later; after the due day everything left is asked at once. The day's task is a
+  timer: it counts once the set minutes have run and the day's share is ticked off. It's never carried over (the
+  next day gets a fresh share). Closing homework (done in class, or dropped) applies from tomorrow.
+- The teacher's Google Doc (Settings → italki homework; shared by link): every 3 hours, or with "Check the doc",
+  Poortwachter reads its text export, counts the screenshots under a "homework" heading and the "woord - meaning"
+  lines under a "vocabulary" heading, and suggests what's new. Nothing is added until the owner confirms the number
+  of exercises.
+- New words are one more item on the checklist: offered as a file Anki imports (Basic and reversed, in the set
+  deck), and ticked off by themselves once each word is on a note in Anki.
+- Play-time mode, the day's roster over its gate (90 minutes; 45 on Saturday and Sunday): finishing all of it puts
+  the minutes planned over the gate into the reserve, 1 for 1. Only what was on the roster when the day began
+  counts (tasks added on the day earn the bonus as before). Once the gate's worth is done, the rest can be skipped
+  to open Steam sooner: skipped tasks are dropped (they don't count and don't carry over), the day still counts as
+  complete, and no reserve time is earned for them. Exercise is never skipped (it's its own lock).
+
 ## [4.19.0] - 2026-12-02
 
 ### Fixed

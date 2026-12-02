@@ -41,7 +41,7 @@ UNUSED_FEE = 0.05    # taken from added time that's left over once play went pas
 
 LABELS = {
     "bw_cards": "90 Boekenwurm cards", "bw_pages": "Extra pages in Boekenwurm", "anki_deck": "Anki deck finished",
-    "bonus_task": "Bonus task", "activity": "Garmin activity", "banked": "Banked play round",
+    "bonus_task": "Bonus task", "over_plan": "Planned over the day's gate", "activity": "Garmin activity", "banked": "Banked play round",
     "use": "Added to play time", "refund": "Unplayed time back", "wiped": "Weekly fitness goal missed",
 }
 
@@ -125,6 +125,13 @@ def earn_bonus_task(t):
     room = BONUS_MAX - _earned_today(t["day"], "bonus_task")
     minutes = min(room, int(round(t["est_min"] * BONUS_SHARE)))
     return _add(t["day"], "bonus_task", minutes, str(t["id"])) if minutes > 0 else 0
+
+
+def earn_over_plan(day, minutes):
+    """Play-time mode: the day's roster planned over its gate and done in full gives the extra 1 for 1 (once)."""
+    if minutes <= 0 or _has(day, "over_plan", day):
+        return 0
+    return _add(day, "over_plan", minutes, day)
 
 
 def earn_activity(day):

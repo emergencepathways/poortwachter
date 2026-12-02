@@ -187,3 +187,27 @@ def finished_decks(day):
             if due == 0:
                 out.append(top)
     return out
+
+
+def notes_with_words(words):
+    """Which of these words (lower case) appear as a whole field of some note, ignoring HTML and case (for italki
+    homework vocabulary: a word counts once it's on a card, whatever the deck)."""
+    import html as _html
+    import re as _re
+    path = collection_path()
+    if not path or not words:
+        return set()
+    want = {w.strip().lower() for w in words if w.strip()}
+    found = set()
+    with _Snapshot(path) as conn:
+        for (flds,) in conn.execute("SELECT flds FROM notes"):
+            for f in flds.split("\x1f"):
+                text = _html.unescape(_re.sub(r"<[^>]+>", " ", f)).replace("\xa0", " ")
+                text = _re.sub(r"\s+", " ", text).strip().lower()
+                for part in [text, *_re.split(r"\s*[/,;]\s*", text)]:
+                    part = _re.sub(r"^(de|het|een)\s+", "", part.strip(" .!?"))
+                    if part in want:
+                        found.add(part)
+                    elif part.strip(" .!?") in want:
+                        found.add(part.strip(" .!?"))
+    return found

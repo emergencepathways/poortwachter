@@ -352,6 +352,7 @@ def _freeze_with_carryover(day):
             unfinished = conn.execute(
                 "SELECT * FROM tasks WHERE day = ? AND counts = 1 AND status != 'done' AND source != 'event' "
                 "AND category != 'exercise' "  # missed exercise is the weekly goal's business, not carried over
+                "AND source != 'homework' "  # homework gets a fresh share each day instead
                 "ORDER BY CASE source WHEN 'carry' THEN 0 WHEN 'core' THEN 1 WHEN 'manual' THEN 2 ELSE 3 END,"
                 " position", (prev,)).fetchall()
             existing = {r["activity_id"] for r in conn.execute(
@@ -378,7 +379,11 @@ def _freeze_with_carryover(day):
                 carried += 1
             if carried:
                 db.log("carryover", f"{carried} task(s) from {prev} to {day}")
-        conn.execute("UPDATE rosters SET frozen = 1 WHERE day = ?", (day,))
+        from . import homework
+        homework.add_today(day)
+        planned = conn.execute("SELECT COALESCE(SUM(est_min), 0) FROM tasks WHERE day = ? AND counts = 1 "
+                               "AND category != 'exercise'", (day,)).fetchone()[0]
+        conn.execute("UPDATE rosters SET frozen = 1, planned_min = ? WHERE day = ?", (planned, day))
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

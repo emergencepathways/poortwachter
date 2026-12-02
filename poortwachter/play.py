@@ -29,6 +29,7 @@ from . import db, roster
 
 STUDY_MIN = 90
 PLAY_SECONDS = 3600
+GATE_WEEKEND = 45            # the day's roster gate on Saturday and Sunday (STUDY_MIN on weekdays)
 WEEKEND_FIRST_SECONDS = 7200  # Saturday and Sunday: the first play time of the day is 2 hours, then hours as usual
 ALERTS = (30, 15, 5, 1)     # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
@@ -89,6 +90,56 @@ def _study_done(day, rnd, base_reason):
         return base_reason in ("complete", "free_day", "install_day")
     tasks = round_tasks(day, rnd)
     return bool(tasks) and all(t["status"] == "done" for t in tasks) and _round_minutes(tasks) >= STUDY_MIN
+
+
+def gate(day):
+    """The study minutes the day's roster stands for: 90 on weekdays, 45 on Saturday and Sunday."""
+    import datetime as dt
+    return GATE_WEEKEND if dt.date.fromisoformat(day).weekday() >= 5 else STUDY_MIN
+
+
+def _roster_minutes(day):
+    """(study minutes done, study minutes still to do, minutes planned when the day began, skipped?) for the day's
+    own roster (round 0, exercise left out: it's its own lock)."""
+    conn = db.connect()
+    rows = conn.execute("SELECT status, est_min FROM tasks WHERE day = ? AND counts = 1 AND round = 0 "
+                        "AND category != 'exercise'", (day,)).fetchall()
+    r = conn.execute("SELECT planned_min, skipped_at FROM rosters WHERE day = ?", (day,)).fetchone()
+    done = sum(x["est_min"] for x in rows if x["status"] == "done")
+    left = sum(x["est_min"] for x in rows if x["status"] != "done")
+    return done, left, (r["planned_min"] if r else None), bool(r and r["skipped_at"])
+
+
+def over_plan(day):
+    """Minutes planned before the day over its gate: they go into the reserve 1 for 1 when the whole roster is done
+    (not when the rest was skipped). Tasks added on the day don't count (they earn the bonus instead)."""
+    done, left, planned, skipped = _roster_minutes(day)
+    if planned is None or skipped:
+        return 0
+    return max(0, min(planned, done + left) - gate(day))
+
+
+def skip_rest():
+    """Play-time mode: once the gate's worth of the day's roster is done, the rest can be dropped to open Steam
+    sooner. Dropped tasks don't count and don't carry over; the day counts as complete; no reserve for the extra."""
+    from . import pto
+    day = roster.today()
+    st = roster.lock_state(day).get("play") or {}
+    if st.get("phase") != "study" or st.get("round") != 0:
+        raise PlayError("Skipping is for the day's own roster, before its play time opens.")
+    if pto.is_free(day):
+        raise PlayError("A free day has nothing to skip.")
+    done, left, _, _ = _roster_minutes(day)
+    if left <= 0:
+        raise PlayError("Nothing left to skip.")
+    if done < gate(day):
+        raise PlayError(f"Do {gate(day)} minutes of today's study first ({done} so far).")
+    conn = db.connect()
+    n = conn.execute("UPDATE tasks SET status = 'skipped', counts = 0 WHERE day = ? AND counts = 1 AND round = 0 "
+                     "AND category != 'exercise' AND status != 'done'", (day,)).rowcount
+    conn.execute("UPDATE rosters SET skipped_at = ? WHERE day = ?", (time.time(), day))
+    db.log("play", f"{day}: skipped the last {n} task(s) ({left} min) after {done} min of study")
+    return roster.lock_state(day)
 
 
 def _grant(day, rnd):
@@ -165,8 +216,14 @@ def state(day, base_reason):
     cur = rows[-1] if rows else None
     if cur is None:
         if not _study_done(day, 0, base_reason):
-            return {"phase": "study", "round": 0, "earns": earned_seconds(day, 0)}
+            done, left, planned, _ = _roster_minutes(day)
+            return {"phase": "study", "round": 0, "earns": earned_seconds(day, 0), "gate": gate(day),
+                    "done_min": done, "over": over_plan(day),
+                    "can_skip": base_reason == "locked" and done >= gate(day) and left > 0}
         _grant(day, 0)
+        if base_reason == "complete":
+            from . import reserve
+            reserve.earn_over_plan(day, over_plan(day))
         cur = _rows(day)[-1]
     if cur["used"] < _length(cur):
         return _play_view(cur)
