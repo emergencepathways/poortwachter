@@ -233,6 +233,7 @@ const VIEWS = { today: viewToday, beweging: viewBeweging, plan: () => viewPlan()
 async function route() {
   const [name, query] = (location.hash.slice(1) || 'today').split('?');
   S.view = VIEWS[name] ? name : 'today';
+  document.body.dataset.view = S.view;  // lets a view use more width (the Library's weekly plan)
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.view === (S.view === 'tomorrow' ? 'plan' : S.view)));
   const params = new URLSearchParams(query || '');
   if (params.get('bw')) {
@@ -1450,50 +1451,114 @@ const KIND_DEFAULTS = {
 
 async function viewLibrary() {
   await Promise.all([loadActivities(), loadSettings(), loadState()]);
-  const sched = S.settings.schedule;
   const acts = S.activities;
+  const byId = Object.fromEntries(acts.map((a) => [a.id, a]));
   const byCat = {};
   acts.forEach((a) => { (byCat[a.category] = byCat[a.category] || []).push(a); });
+  const cats = S.state.categories.filter(([k]) => byCat[k]);
+  // The plan being edited: { "0": {budget, mystery, core: [ids]}, ... } (saved with the button)
+  const week = JSON.parse(JSON.stringify(S.settings.schedule));
+  let dirty = false;
+
+  const pcard = (a, from) => `<div class="pcard ${a.enabled ? '' : 'off'}" draggable="true" data-aid="${a.id}" data-from="${from}" style="${catVar(a.category)}" title="${esc(a.name)}${from === 'palette' ? ': drag onto a day' : ''}">
+      <span class="pname">${esc(a.name)}</span><span class="pmeta">${CAT_ICON[a.category] || ''} ~${fmtMin(a.est_min)}</span>
+      ${from !== 'palette' ? `<button class="pdel" type="button" data-del="${a.id}" data-wd="${from}" aria-label="Remove ${esc(a.name)} from ${WEEKDAYS[+from]}">×</button>` : ''}</div>`;
+
   $('#view').innerHTML = `
     <div class="section-title"><h1>Library</h1><button id="new-act">+ New activity</button></div>
     <div class="card">
-      <div class="spread"><h2 style="margin:0">Weekly plan</h2><button id="save-week">Save weekly plan</button></div>
-      <p class="muted">Each weekday: a minute budget, the <b>core</b> tasks that are always on, and how much of the random fill becomes ❓ mystery tasks. The rest of the budget is drawn from the pool. Changes apply from tomorrow.</p>
-      <div class="week">${WEEKDAYS.map((d, i) => {
-        const s = sched[String(i)];
-        return `<div class="day" data-wd="${i}">
-          <h3>${d}</h3>
-          <label>Budget (min)</label><input type="number" min="0" max="600" step="5" class="wk-budget" value="${s.budget}">
-          <label>Mystery: <span class="wk-mv">${Math.round(s.mystery * 100)}</span>%</label>
-          <input type="range" min="0" max="100" step="5" class="wk-myst" value="${Math.round(s.mystery * 100)}" style="width:100%">
-          <label>Core tasks</label>
-          <div class="core-list">${acts.filter((a) => a.enabled).map((a) => `<label><input type="checkbox" class="wk-core" value="${a.id}" ${s.core.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join('')}</div>
-        </div>`;
-      }).join('')}</div>
+      <div class="spread"><h2 style="margin:0">Weekly plan</h2><div class="row"><span id="wk-dirty" class="muted"></span><button id="save-week">Save weekly plan</button></div></div>
+      <p class="muted">Drag activities onto a day to make them <b>core tasks</b>, always on that day. Drag a card to another day to move it (hold <kbd>Ctrl</kbd> to copy), or back onto the activities to take it off. The rest of each day's budget is drawn from the pool, and part of it becomes ❓ mystery tasks. Changes apply from tomorrow.</p>
+      <div class="planboard">
+        <aside class="palette" data-drop="palette" aria-label="Activities">
+          <div class="everyday" data-drop="all">⬇ Drop here for<br><b>every day</b></div>
+          ${cats.map(([k, v]) => `<div class="pgroup"><h4>${CAT_ICON[k] || ''} ${esc(v)}</h4><div class="pcards">${byCat[k].filter((a) => a.enabled).map((a) => pcard(a, 'palette')).join('')}</div></div>`).join('')}
+        </aside>
+        <div class="weekboard" id="weekboard"></div>
+      </div>
     </div>
-    ${S.state.categories.filter(([k]) => byCat[k]).map(([k, v]) => `
-      <div class="section-title"><h2>${CAT_ICON[k]} ${esc(v)}</h2></div>
-      <div class="card" style="padding:6px 10px"><table>
-        <thead><tr><th>Activity</th><th>Check</th><th>Time</th><th>Pool weight</th><th></th></tr></thead>
-        <tbody>${byCat[k].map((a) => `<tr style="${a.enabled ? '' : 'opacity:.5'}">
-          <td><b>${esc(a.name)}</b><br><small>${esc(a.description)}</small></td>
-          <td><small>${esc(kindSummary(a))}</small></td>
-          <td>${a.est_min} min</td>
-          <td>${a.in_pool ? a.weight : '<small>not in pool</small>'}${a.enabled ? '' : '<br><small>disabled</small>'}</td>
-          <td><button class="small ghost" data-edit="${a.id}">Edit</button></td></tr>`).join('')}</tbody></table></div>`).join('')}`;
-  $$('.wk-myst').forEach((r) => (r.oninput = () => { r.closest('.day').querySelector('.wk-mv').textContent = r.value; }));
-  $('#save-week').onclick = (e) => guard(async () => {
-    const schedule = {};
-    $$('.week .day').forEach((d) => {
-      schedule[d.dataset.wd] = {
-        budget: +d.querySelector('.wk-budget').value,
-        mystery: +d.querySelector('.wk-myst').value / 100,
-        core: $$('.wk-core', d).filter((c) => c.checked).map((c) => +c.value),
-      };
+    <div class="section-title"><h2>Activities</h2><span class="muted">click a card to edit it</span></div>
+    ${cats.map(([k, v]) => `
+      <h3 class="cat-head">${CAT_ICON[k] || ''} ${esc(v)}</h3>
+      <div class="tasks">${byCat[k].map((a) => `<button class="task act ${a.enabled ? '' : 'off'}" style="${catVar(a.category)}" data-edit="${a.id}">
+          <div class="name">${esc(a.name)}</div>
+          <div class="prog">${esc(kindSummary(a))}</div>
+          ${a.description ? `<div class="prog desc">${esc(a.description)}</div>` : ''}
+          <div class="meta"><span class="chip">~${fmtMin(a.est_min)}</span>${a.in_pool ? `<span class="chip">pool × ${a.weight}</span>` : '<span class="chip">not in pool</span>'}${a.enabled ? '' : '<span class="chip carry">disabled</span>'}${WEEKDAYS.filter((_, i) => (week[String(i)].core || []).includes(a.id)).length ? `<span class="chip bonus">core: ${WEEKDAYS.map((d, i) => ((week[String(i)].core || []).includes(a.id) ? d.slice(0, 2) : '')).filter(Boolean).join(' ')}</span>` : ''}</div>
+        </button>`).join('')}</div>`).join('')}`;
+
+  const markDirty = () => { dirty = true; $('#wk-dirty').textContent = 'Unsaved changes'; };
+  const drawWeek = () => {
+    $('#weekboard').innerHTML = WEEKDAYS.map((d, i) => {
+      const w = week[String(i)];
+      const core = (w.core || []).map((id) => byId[id]).filter(Boolean);
+      const study = core.filter((a) => a.category !== 'exercise').reduce((n, a) => n + a.est_min, 0);
+      const move = core.filter((a) => a.category === 'exercise').reduce((n, a) => n + a.est_min, 0);
+      const over = study > w.budget;
+      return `<div class="wcol" data-wd="${i}">
+        <h3>${d}</h3>
+        <div class="wmeta">
+          <label>Budget (min)<input type="number" min="0" max="600" step="5" class="wk-budget" data-wd="${i}" value="${w.budget}"></label>
+          <label>Mystery: <span class="wk-mv">${Math.round(w.mystery * 100)}%</span><input type="range" min="0" max="100" step="5" class="wk-myst" data-wd="${i}" value="${Math.round(w.mystery * 100)}"></label>
+        </div>
+        <div class="wsum ${over ? 'err' : ''}">Core study ${fmtMin(study)} of ${fmtMin(w.budget)}${over ? ' (over budget)' : ''}${move ? ` · ${fmtMin(move)} exercise` : ''}</div>
+        <div class="dropzone" data-drop="day" data-wd="${i}">${core.map((a) => pcard(a, String(i))).join('') || '<p class="hint">Drop activities here</p>'}</div>
+        <select class="wd-add" data-wd="${i}" aria-label="Add a core task to ${d}"><option value="">+ Add…</option>${acts.filter((a) => a.enabled && !(w.core || []).includes(a.id)).map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>
+      </div>`;
+    }).join('');
+    wireWeek();
+  };
+  const add = (wd, aid) => { const c = week[wd].core || (week[wd].core = []); if (!c.includes(aid)) { c.push(aid); markDirty(); } };
+  const remove = (wd, aid) => { week[wd].core = (week[wd].core || []).filter((x) => x !== aid); markDirty(); };
+
+  let drag = null;
+  const wireDrag = (root) => {
+    $$('.pcard', root).forEach((c) => {
+      c.ondragstart = (e) => { drag = { aid: +c.dataset.aid, from: c.dataset.from }; e.dataTransfer.setData('text/plain', c.dataset.aid); e.dataTransfer.effectAllowed = 'copyMove'; c.classList.add('dragging'); document.body.classList.add('is-dragging'); };
+      c.ondragend = () => { c.classList.remove('dragging'); document.body.classList.remove('is-dragging'); $$('.drop-over').forEach((z) => z.classList.remove('drop-over')); drag = null; };
     });
-    await post('/api/settings', { schedule });
+  };
+  const wireDrops = (zones) => zones.forEach((z) => {
+    z.ondragover = (e) => { if (!drag) return; e.preventDefault(); e.dataTransfer.dropEffect = drag.from === 'palette' || e.ctrlKey ? 'copy' : 'move'; z.classList.add('drop-over'); };
+    z.ondragleave = (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove('drop-over'); };
+    z.ondrop = (e) => {
+      e.preventDefault(); z.classList.remove('drop-over');
+      if (!drag) return;
+      const { aid, from } = drag; const kind = z.dataset.drop;
+      if (kind === 'day') {
+        const to = z.dataset.wd;
+        if (from !== 'palette' && from !== to && !e.ctrlKey) remove(from, aid);
+        add(to, aid);
+      } else if (kind === 'all') {
+        WEEKDAYS.forEach((_, i) => add(String(i), aid));
+        toast(`${byId[aid].name}: on every day.`);
+      } else if (kind === 'palette' && from !== 'palette') {
+        remove(from, aid);
+      }
+      drawWeek();
+    };
+  });
+  const wireWeek = () => {
+    wireDrag($('#weekboard'));
+    wireDrops($$('#weekboard .dropzone'));
+    $$('.wk-budget').forEach((el) => { el.onchange = () => { week[el.dataset.wd].budget = Math.max(0, +el.value || 0); markDirty(); drawWeek(); }; });
+    $$('.wk-myst').forEach((el) => {
+      el.oninput = () => { el.parentElement.querySelector('.wk-mv').textContent = el.value + '%'; };
+      el.onchange = () => { week[el.dataset.wd].mystery = +el.value / 100; markDirty(); };
+    });
+    $$('.pdel').forEach((b) => { b.onclick = () => { remove(b.dataset.wd, +b.dataset.del); drawWeek(); }; });
+    $$('.wd-add').forEach((sel) => { sel.onchange = () => { if (sel.value) { add(sel.dataset.wd, +sel.value); drawWeek(); } }; });
+  };
+  wireDrag($('.palette'));
+  wireDrops([$('.palette'), $('.everyday')]);
+  drawWeek();
+
+  $('#save-week').onclick = (e) => guard(async () => {
+    await post('/api/settings', { schedule: week });
+    dirty = false; $('#wk-dirty').textContent = '';
     toast('Weekly plan saved. The coming days have been redrawn (except days you edited by hand).');
   }, e.target);
+  window.onbeforeunload = () => (dirty ? 'The weekly plan has unsaved changes.' : undefined);
   $('#new-act').onclick = () => editActivity(null);
   $$('[data-edit]').forEach((b) => (b.onclick = () => editActivity(acts.find((a) => a.id === +b.dataset.edit))));
 }

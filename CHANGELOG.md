@@ -2,6 +2,17 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.16.0] - 2026-12-02
+
+### Changed
+- **The Library's weekly plan is a drag-and-drop board.** Activities are cards (grouped by category, coloured like
+  the tasks on Today) above the seven days. Drag a card onto a day to make it a core task, drag it between days to
+  move it (hold Ctrl to copy), drop it on "every day" to put it on all seven, and drag it back (or press ×) to take it
+  off. Each day shows its budget, mystery share and how much core study it holds (red when over budget). A small
+  "+ Add…" menu per day does the same without dragging. Nothing is saved until "Save weekly plan".
+- The activities below are cards too (click one to edit it), showing which days they're core on.
+- The Library page uses more of a wide screen.
+
 ## [4.15.0] - 2026-12-02
 
 ### Added

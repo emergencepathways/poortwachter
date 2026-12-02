@@ -237,11 +237,6 @@ textarea.answers { min-height: 300px; font-family: "Ubuntu Mono", "Noto Sans Mon
 table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.week { display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 10px; overflow-x: auto; }
-.week .day { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg); min-width: 120px; }
-.week .day h3 { margin-bottom: 8px; }
-.week .core-list { max-height: 260px; overflow: auto; font-size: .85rem; }
-.week .core-list label { font-weight: 500; font-size: .84rem; margin: 3px 0; display: flex; gap: 6px; align-items: flex-start; }
 .heat { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .heat div { border-radius: 10px; padding: 8px; font-size: .78rem; background: var(--line); }
 .heat .full { background: var(--good-soft); color: var(--good); }
@@ -359,3 +354,41 @@ fieldset.pref legend input { width: 180px; font-weight: 600; }
 ul.vids { list-style: none; padding: 0; margin: 0; }
 ul.vids li { padding: 8px 10px; border-radius: 8px; margin-bottom: 4px; }
 ul.vids li.pick { background: var(--paper-2, rgba(0,0,0,.04)); border-left: 4px solid var(--oranje); }
+
+/* Library: weekly plan board (drag activity cards onto days). The palette sits above the week, which gets the full
+   width; the Library page itself is allowed to be wider. */
+body[data-view="library"] main { max-width: 1560px; }
+.planboard { display: flex; flex-direction: column; gap: 14px; }
+.palette { border: 1px dashed var(--line); border-radius: 12px; padding: 10px; background: var(--bg); display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; }
+.palette .pgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.palette h4 { margin: 0; font-size: .76rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.everyday { border: 2px dashed var(--delft); border-radius: 10px; padding: 10px 14px; text-align: center; font-size: .85rem; color: var(--delft); align-self: stretch; display: grid; place-items: center; min-width: 130px; }
+.pcards { display: flex; flex-wrap: wrap; gap: 6px; }
+.palette .pcard { width: 190px; }
+.pcard { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 28px 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); cursor: grab; font-size: .86rem; line-height: 1.25; }
+.pcard::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: var(--cat, var(--c-other)); }
+.pcard:active { cursor: grabbing; }
+.pcard.dragging { opacity: .45; }
+.pcard .pname { font-weight: 600; }
+.pcard .pmeta { color: var(--muted); font-size: .78rem; }
+.pcard .pdel { position: absolute; top: 4px; right: 4px; padding: 0 6px; min-height: 0; line-height: 1.4; font-size: .95rem; background: transparent; color: var(--muted); border: 0; }
+.pcard .pdel:hover { color: var(--bad); }
+.weekboard { display: grid; grid-template-columns: repeat(7, minmax(140px, 1fr)); gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.wcol { border: 1px solid var(--line); border-radius: 12px; padding: 10px 8px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; min-width: 140px; }
+.wcol h3 { margin: 0; }
+.wmeta { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); }
+.wmeta label { display: flex; flex-direction: column; gap: 2px; font-weight: 500; margin: 0; }
+.wmeta input[type=number] { width: 100%; padding: 4px 6px; }
+.wmeta input[type=range] { width: 100%; }
+.wsum { font-size: .78rem; color: var(--muted); }
+.wsum.err { color: var(--bad); }
+.dropzone { flex: 1; min-height: 140px; display: flex; flex-direction: column; gap: 6px; border-radius: 10px; padding: 4px; transition: background .12s, outline-color .12s; outline: 2px dashed transparent; outline-offset: 2px; }
+body.is-dragging .dropzone, body.is-dragging .everyday, body.is-dragging .palette { outline: 2px dashed var(--line); }
+.drop-over { background: var(--delft-soft) !important; outline: 2px dashed var(--delft) !important; }
+.wd-add { font-size: .8rem; padding: 4px 6px; }
+.cat-head { margin: 18px 0 10px; }
+.task.act { min-height: 110px; }
+.task.act.off { opacity: .55; }
+.task.act .desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+
