@@ -283,8 +283,62 @@ def api_reserve(h, m):
 
 @route("POST", r"/api/play/extend")
 def api_play_extend(h, m):
-    play.extend(int(h.json().get("minutes") or 0))
+    minutes = int(h.json().get("minutes") or 0)
+    play.extend(minutes)
+    _announce_added(minutes)
     return api_state(h, m)
+
+
+def _announce_added(minutes):
+    """Said out loud (a game may be open), and the WoW addon's data file is rewritten for its next Refresh."""
+    from . import watchdog, wowlink
+    try:
+        user = _desktop_user()
+        alerts.say_added(watchdog.run_as_user, user, minutes)
+        if wowlink.LINK.flavors:
+            wowlink.publish(user, force=True)
+    except Exception as e:  # noqa: BLE001 — the time is added either way
+        db.log("wow-error", repr(e)[:300])
+
+
+# ---------------------------------------------------------------- World of Warcraft addon
+
+
+@route("GET", r"/api/wow")
+def api_wow(h, m):
+    from . import wowlink
+    return wowlink.view(_desktop_user())
+
+
+@route("POST", r"/api/wow/install")
+def api_wow_install(h, m):
+    from . import wowlink
+    try:
+        return {"written": wowlink.install(_desktop_user(), h.json().get("path") or None),
+                **wowlink.view(_desktop_user())}
+    except wowlink.WowError as e:
+        raise HTTPError(400, str(e)) from None
+
+
+@route("POST", r"/api/wow/remove")
+def api_wow_remove(h, m):
+    from . import wowlink
+    try:
+        wowlink.remove(_desktop_user(), str(h.json().get("path") or ""))
+    except wowlink.WowError as e:
+        raise HTTPError(400, str(e)) from None
+    return wowlink.view(_desktop_user())
+
+
+@route("POST", r"/api/wow/settings")
+def api_wow_settings(h, m):
+    from . import wowlink
+    try:
+        wowlink.save_settings(h.json())
+    except wowlink.WowError as e:
+        raise HTTPError(400, str(e)) from None
+    wowlink.LINK.scanned = 0
+    return wowlink.view(_desktop_user())
 
 
 @route("POST", r"/api/play/skip_reserve")

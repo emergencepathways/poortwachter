@@ -83,6 +83,7 @@ PATTERNS = {
     "chime3": lambda: _tone([(880, 0.2), (1175, 0.2), (1568, 0.5)], 0, gap=0.07, amp=0.8),
     "alarm": lambda: _tone([(988, 0.22), (1319, 0.22)] * 6, 0, gap=0.0, amp=0.95),
     "beeps": lambda: _tone([(1500, 0.12)] * 8, 0, gap=0.1, amp=0.95),
+    "added": lambda: _tone([(784, 0.15), (988, 0.15), (1319, 0.35)], 0, gap=0.05, amp=0.75),
     "end": lambda: _tone([(1175, 0.3), (988, 0.3), (784, 0.3), (587, 0.7)], 0, gap=0.04, amp=0.85),
 }
 
@@ -172,3 +173,25 @@ def sound(run_as_user, user, minutes):
 def text(minutes):
     _tone, _nl, _en, title, body = WARNINGS[minutes]
     return title, body
+
+
+def added_sentences(minutes):
+    m = int(minutes)
+    return (f"{m} minuten speeltijd erbij." if m != 1 else "Eén minuut speeltijd erbij.",
+            f"{m} minutes of play added." if m != 1 else "One minute of play added.")
+
+
+def say_added(run_as_user, user, minutes):
+    """Reserve time was added to the hour that's open: a rising tone and the sentence, so it's heard in a game too
+    (the WoW addon only sees it after a reload)."""
+    conf = setting()
+    try:
+        files = [tone_file("added")]
+        if conf["voice"] != "off":
+            nl, en = added_sentences(minutes)
+            spoken = voice_file(nl if conf["voice"] == "nl" else en, conf["voice"])
+            if spoken:
+                files.append(spoken)
+    except OSError:
+        return
+    run_as_user(user, ["sh", "-c", play_command(files, conf["volume"])])

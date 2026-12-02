@@ -45,7 +45,7 @@ echo "==> Files → /opt/poortwachter"
 systemctl stop poortwachter 2>/dev/null || true
 rm -rf /opt/poortwachter
 mkdir -p /opt/poortwachter
-cp -r "$HERE/poortwachter" "$HERE/web" /opt/poortwachter/
+cp -r "$HERE/poortwachter" "$HERE/web" "$HERE/wow" /opt/poortwachter/
 find /opt/poortwachter -name '__pycache__' -prune -exec rm -rf {} +
 chown -R root:root /opt/poortwachter
 chmod -R u=rwX,go=rX /opt/poortwachter

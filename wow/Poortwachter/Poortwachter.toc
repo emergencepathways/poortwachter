@@ -1,0 +1,10 @@
+## Interface: 11509, 11508, 16001
+## Title: Poortwachter
+## Notes: Your Poortwachter play time in the game: countdown, warnings, and asking for more time from your reserve.
+## Notes-nlNL: Je Poortwachter-speeltijd in het spel: aftellen, waarschuwingen en extra tijd uit je reserve.
+## Author: Emergence Pathways
+## Version: 1.0.0
+## SavedVariables: PoortwachterDB
+
+Data.lua
+Core.lua

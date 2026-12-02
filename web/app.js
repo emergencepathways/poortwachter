@@ -2023,6 +2023,17 @@ async function viewSettings() {
           <div class="row" style="margin-top:8px">${[[30, '30 min'], [15, '15 min'], [5, '5 min (urgent)'], [1, '1 min'], [0, 'Time\'s up']].map(([m, l]) => `<button class="ghost small" data-al-test="${m}">▶ ${l}</button>`).join('')}</div>
           <p class="hint" id="al-fs">Checking whether notifications show over fullscreen games…</p>
         </div>
+        <div class="card" id="wow">
+          <h2>⚔️ World of Warcraft</h2>
+          <p class="muted">The Poortwachter addon shows your play time inside WoW: a countdown, the same warnings at 30, 15, 5 and 1 minutes, and a <b>+ Time</b> button that asks for minutes from your reserve under the usual rules (double once play has started). WoW runs through Steam, so its time already counts and it closes with Steam.</p>
+          <div id="wow-list" class="hint">Looking for WoW…</div>
+          <details style="margin-top:8px"><summary>How it stays safe (no ban risk from Poortwachter)</summary>
+            <p class="hint">It works like the TSM and WeakAuras companion apps: Poortwachter only writes one data file into the addon's own folder and reads the addon's saved settings. It never reads game memory, never sends keys or clicks, never plays for you. The game only reloads when you click <b>Refresh</b> (a normal /reload), and never in combat. The countdown can only show <b>less</b> time than you have, never more. Time you add here, outside the game, is said out loud; the addon picks it up at your next Refresh.</p>
+          </details>
+          <label for="wow-paths" style="margin-top:8px">Other WoW folders (one per line, only if yours isn't found)</label>
+          <textarea id="wow-paths" style="min-height:60px" placeholder="/home/you/Games/World of Warcraft"></textarea>
+          <button class="ghost small" id="wow-paths-save" style="margin-top:6px">Save folders</button>
+        </div>
         <div class="card">
           <h2>Claude (textbook grading)</h2>
           <p class="muted">Uses your own Anthropic API key. It's stored in Poortwachter's root-only folder and never sent to the browser.</p>
@@ -2144,6 +2155,24 @@ async function viewSettings() {
     if ($('#al-fs-on')) $('#al-fs-on').onclick = (e) => guard(async () => { const r = await post('/api/alerts/fullscreen', { on: true }); drawFs(r.on); }, e.target);
   };
   api('/api/alerts/fullscreen').then((r) => drawFs(r.on)).catch(() => drawFs(null));
+  const drawWow = (w) => {
+    $('#wow-paths').value = (w.settings.paths || []).join('\n');
+    if (!w.installs.length) {
+      $('#wow-list').innerHTML = '<span class="err">No World of Warcraft install found under Steam.</span> Add its folder below (the one that holds <code>_forever_</code>).';
+      return;
+    }
+    $('#wow-list').innerHTML = `<table class="oef-table"><tbody>${w.installs.map((i) => `<tr>
+      <td><b>${esc(i.flavor)}</b><br><small class="muted" style="word-break:break-all">${esc(i.path)}</small></td>
+      <td>${i.installed ? (i.installed === w.source_version ? `<span class="ok">✓ addon ${esc(i.installed)}</span>` : `addon ${esc(i.installed)} <small class="muted">(updates itself to ${esc(w.source_version)})</small>`) : '<span class="muted">not installed</span>'}</td>
+      <td style="white-space:nowrap">${i.installed ? `<button class="ghost small" data-wow-rm="${esc(i.path)}">Remove</button>` : `<button class="small" data-wow-add="${esc(i.path)}">Install</button>`}</td></tr>`).join('')}</tbody></table>
+      <p class="hint">After installing, start WoW (or type <code>/reload</code>) and tick "Poortwachter" under AddOns on the character screen if it isn't already.</p>`;
+    $$('[data-wow-add]').forEach((b) => { b.onclick = (e) => guard(async () => { drawWow(await post('/api/wow/install', { path: b.dataset.wowAdd })); toast('Installed.'); }, e.target); });
+    $$('[data-wow-rm]').forEach((b) => { b.onclick = (e) => guard(async () => { if (!confirm('Remove the Poortwachter addon from this WoW folder?')) return; drawWow(await post('/api/wow/remove', { path: b.dataset.wowRm })); }, e.target); });
+  };
+  api('/api/wow').then(drawWow).catch((err) => { $('#wow-list').textContent = err.message; });
+  $('#wow-paths-save').onclick = (e) => guard(async () => {
+    drawWow(await post('/api/wow/settings', { paths: $('#wow-paths').value.split('\n').map((x) => x.trim()).filter(Boolean) })); toast('Saved.');
+  }, e.target);
   $('#pt-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { playtime: { on: $('#pt-on').checked } });
     toast('Saved. It starts at the next 02:00 reset.'); viewSettings();

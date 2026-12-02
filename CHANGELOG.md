@@ -2,6 +2,28 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.21.0] - 2026-12-02
+
+### Added
+- World of Warcraft companion: the Poortwachter addon (`wow/Poortwachter`, for WoW Forever and Classic Era) shows
+  play time inside the game. Settings → World of Warcraft finds WoW in Steam's Proton prefixes (or a folder you add)
+  and installs the addon; it updates itself with Poortwachter.
+  - A countdown window (drag to move, `/pw` for options) with the same warnings as Poortwachter at 30, 15, 5 and 1
+    minutes, shown as a raid warning (Poortwachter still says them out loud; the addon's own sound is off by
+    default, `/pw sound`).
+  - **+ Time** asks for 15, 30 or 60 minutes from the reserve under the usual rules: 1 for 1 before the hour's first
+    minute is played, double after, nothing once the hour has ended. The request is saved by a reload you click
+    (never in combat, never by itself); Poortwachter adds the time, says it out loud, and the next Refresh shows the
+    outcome. Requests count only on the same day and within 15 minutes, and each only once.
+  - The countdown can only show less time than Poortwachter allows, never more: it counts down from when the data
+    file was written (every 30 seconds while an hour is open, and whenever something changes) and stops at 02:00.
+  - Ban-safe by design, the pattern of the TSM and WeakAuras companions: Poortwachter only writes a data file into
+    the addon's own folder and reads its SavedVariables (with a parser that accepts plain values only). It never
+    reads game memory, sends input or automates play. Files in the home folder are written by a child process
+    running as the desktop user, never as root.
+- Reserve time added in Poortwachter's window is now said out loud ("15 minuten speeltijd erbij"), so it's heard in a
+  fullscreen game.
+
 ## [4.20.0] - 2026-12-02
 
 ### Added

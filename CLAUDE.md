@@ -12,7 +12,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
   `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `reserve.py` (earned play time), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises), `homework.py` (italki homework: checklist, the
-  teacher's Google Doc).
+  teacher's Google Doc), `wowlink.py` (the WoW addon in `wow/Poortwachter`: installs it, writes its Data.lua,
+  applies + time requests from its SavedVariables).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
   verifier stays in memory) → Boekenwurm, where the owner clicks Allow → `/boekenwurm/linked` → `link_finish()`
@@ -85,6 +86,13 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,
   databases or keys (see .gitignore). Tests use invented exercises (tests/test_v4.py).
 - The lock must stay hard to bypass from the browser: no UI or API path that weakens today.
+- WoW addon (owner's ban-safety rules, don't loosen): only the normal addon API; Poortwachter only writes Data.lua
+  into the addon's own folder and reads its SavedVariables (plain-value parser, never executed); never read game
+  memory, send input or automate play; the addon reloads only on her click and never in combat; it may only ever
+  show less time than she has, never more (countdown from `generated`, capped at 02:00). Requests: same day,
+  ≤ 15 min old, 1-120 min, each id once (setting `wow_handled`), applied through play.extend. Home-folder writes go
+  through `_as_user` (forked child with her uid). Interface numbers follow Speurtocht.NL's TOC (16001 = Forever).
+  `tests/test_wow.py` runs Core.lua in Lua 5.1 via lupa (CI installs it; skipped without it).
 
 ## Releasing
 

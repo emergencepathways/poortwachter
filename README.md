@@ -78,6 +78,16 @@ Anki and Boekenwurm are also checked automatically every 3 minutes. Steam can op
 
 You're the admin on your own machine, so this is friction, not a prison. Stopping the service needs `sudo`, and that's deliberate.
 
+## World of Warcraft addon
+
+WoW Forever and Classic Era run through Steam (Proton), so their time counts as Steam time and they close with Steam. The Poortwachter addon brings the play time into the game.
+
+- **Installing it.** Settings → World of Warcraft lists the WoW folders found under Steam (for example `_forever_` and `_classic_era_`). Press **Install**, then start WoW and tick "Poortwachter" under AddOns if needed. It updates itself with Poortwachter.
+- **In the game.** A small countdown window (drag it; `/pw` for options) gives the same warnings as Poortwachter at 30, 15, 5 and 1 minutes.
+- **More time.** **+ Time** asks for 15, 30 or 60 minutes from your reserve, at the usual price (double once you've started playing). Confirming reloads the UI once to send the request; Poortwachter adds the time and says it out loud, and the next **Refresh** shows it.
+- **Time added outside the game** (in Poortwachter's window) is said out loud; the addon shows it after your next **Refresh**. Until then it shows less time than you have, never more.
+- **Ban safety.** Same pattern as the TSM and WeakAuras companion apps: Poortwachter only writes a data file into the addon's folder and reads the addon's saved settings. No memory reading, no input, no automation. The addon never reloads by itself or in combat.
+
 ## Notes
 
 - **italki** has no public API for students, so lessons are honour-based.

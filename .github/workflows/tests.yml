@@ -12,6 +12,8 @@ jobs:
         with:
           python-version: "3.10"
       - run: python -m compileall -q poortwachter
+      - name: Lua 5.1 for the WoW addon's tests
+        run: pip install lupa
       - name: Tests
         run: python -m unittest discover -s tests -v
       - name: Shell scripts
