@@ -336,31 +336,84 @@ async function viewToday() {
 
 // -- Garmin activity this week (weekly goal, daily cap, pace, minutes a day still needed) + weather suggestion
 const WDAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+// Our own emoji for Garmin's activity types (Garmin's logos are theirs); by family, with a generic one for the rest.
+const ACT_ICONS = [
+  [/surf|kite|windsurf|wingfoil|wing_foil/, '🏄'], [/stand_up_paddle|sup\b|paddl|kayak|canoe/, '🛶'], [/row/, '🚣'],
+  [/run|track/, '🏃'], [/cycl|bik|ride|bmx/, '🚴'], [/swim/, '🏊'], [/hik|mountaineer|climb/, '🥾'],
+  [/walk/, '🚶'], [/yoga|pilates|breath|stretch|meditat/, '🧘'],
+  [/strength|fitness_equipment|hiit|cardio|elliptical|stair|crossfit|boulder/, '🏋️'],
+  [/snowboard/, '🏂'], [/ski/, '⛷️'], [/skat/, '⛸️'], [/tennis|padel|squash|badminton|pickleball/, '🎾'],
+  [/golf/, '⛳'], [/soccer|football/, '⚽'], [/basketball/, '🏀'], [/volley/, '🏐'], [/dance/, '💃'], [/box|martial/, '🥊'],
+];
+function actIcon(key) { const k = String(key || '').toLowerCase(); const hit = ACT_ICONS.find(([re]) => re.test(k)); return hit ? hit[1] : '🏅'; }
+function actName(key) { return String(key || 'activity').replace(/_/g, ' '); }
+
 function activityCard(F) {
   const g = F.goal;
   const days = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-  const max = Math.max(g.daily_cap || 30, ...F.per_day.map((d) => d.minutes));
+  const max = Math.max(g.daily_cap || 30, F.need_per_day || 0, ...F.per_day.map((d) => d.minutes));
   const today = S.state.today.day;
-  const bars = F.per_day.map((d, i) => `<div class="fbar ${d.day === today ? 'today' : ''} ${d.future ? 'future' : ''}" title="${esc(d.day)}: ${d.minutes} min${d.paid ? `, ${d.paid} made up last week` : ''}${g.on ? `, ${d.counted} counted` : ''}">
-      <i style="height:${Math.round((d.minutes / max) * 100)}%">${d.paid ? `<u style="height:${Math.round((d.paid / Math.max(d.minutes, 1)) * 100)}%"></u>` : ''}</i>
-      <span>${days[i]}</span><b>${d.future ? '' : d.minutes}</b></div>`).join('');
-  const rest = F.rest_taken ? `You've had your rest day (${WDAY[new Date(F.rest_day + 'T12:00').getDay() === 0 ? 6 : new Date(F.rest_day + 'T12:00').getDay() - 1]}).` : 'Your rest day is still free.';
+  const pct = (m) => Math.round((m / max) * 100);
+  const plan = g.on && F.remaining > 0;
+  const bars = F.per_day.map((d, i) => {
+    const icons = [...new Set(d.types || [])].map((t) => `<span title="${esc(actName(t))}">${actIcon(t)}</span>`).join('');
+    const tip = `${d.day}: ${d.minutes} min${d.types && d.types.length ? ' (' + d.types.map(actName).join(', ') + ')' : ''}${d.paid ? `, ${d.paid} made up last week` : ''}${g.on && !d.future ? `, ${d.counted} counted` : ''}${d.projected ? ` · plan: about ${d.projected} min` : ''}${d.rest_planned ? ' · rest day planned' : ''}${plan && (d.can_rest || d.rest_planned) ? ` · click to ${d.rest_planned ? 'unplan the rest day' : 'plan a rest day'}` : ''}`;
+    const click = plan && (d.can_rest || d.rest_planned) ? ` data-rest-day="${d.day}" data-rest="${d.rest_planned ? 0 : 1}" role="button" tabindex="0"` : '';
+    const body = d.rest_planned ? '<i class="rest">🛌</i>'
+      : d.projected && !d.minutes ? `<i class="proj" style="height:${pct(d.projected)}%"></i>`
+      : `<i style="height:${pct(d.minutes)}%">${d.paid ? `<u style="height:${Math.round((d.paid / Math.max(d.minutes, 1)) * 100)}%"></u>` : ''}</i>`;
+    return `<div class="fbar ${d.day === today ? 'today' : ''} ${d.future ? 'future' : ''} ${click ? 'plannable' : ''}" title="${esc(tip)}"${click}>
+      <em class="ficons">${icons}</em>${body}<span>${days[i]}</span><b>${d.rest_planned ? 'rest' : d.minutes ? d.minutes : d.projected ? `~${d.projected}` : d.future ? '' : 0}</b></div>`;
+  }).join('');
+  const dayName = (day) => WDAY[(new Date(day + 'T12:00').getDay() + 6) % 7];
+  const rest = F.rest_taken ? `You've had your rest day (${dayName(F.rest_day)}).` : F.assumed_rest ? 'One of these days is still your rest day.' : 'No room left for a rest day this week.';
+  const planned = (F.rest_planned || []).length ? ` Also resting: ${F.rest_planned.map(dayName).join(', ')}.` : '';
+  const n = F.active_days_left;
   let line;
   if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Beweging → Garmin.</p>`;
   else if (F.remaining <= 0) line = `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
-  else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. About <b>${F.need_per_day} min a day</b> for the next ${F.active_days_left} day${F.active_days_left === 1 ? '' : 's'}. ${rest}</p>
-    <p class="muted">At most ${g.daily_cap} minutes count per day, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
+  else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. ${n ? `About <b>${F.need_per_day} min a day</b> for the ${n} workout day${n === 1 ? '' : 's'} left${F.today_done ? ' after today' : ''}.` : 'No workout days left in the plan.'} ${rest}${planned}</p>
+    <p class="muted">At most ${g.daily_cap} minutes count per day, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}${F.today_done ? '; a second workout today simply lowers what the other days need' : ''}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
   const warn = !F.reachable && g.on && F.remaining > 0 ? `<div class="card err" style="margin:8px 0 0">With at most ${g.daily_cap} minutes a day, ${g.minutes} is out of reach this week. Do what you can: the rest will be owed next week.</div>`
     : F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: Sunday can only count ${g.daily_cap}.</div>` : '';
   const L = S.state.lock.fitness;
   const owed = L && L.reason === 'owed' ? `<div class="card err" style="margin:8px 0 0">${esc(L.message)}</div>` : '';
   const sync = F.sync_error ? `<p class="hint err">Garmin: ${esc(F.sync_error)}</p>` : (F.last_sync ? `<p class="hint">Synced with Garmin at ${new Date(F.last_sync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Sync your watch in the Garmin Connect app to update.</p>` : '');
+  const ahead = F.per_day.filter((d) => d.ahead);
+  const planner = plan && ahead.length ? `<div class="fplan"><h3>Plan rest days</h3>
+      ${ahead.map((d) => `<label class="inline ${!d.can_rest && !d.rest_planned ? 'muted' : ''}"><input type="checkbox" data-rest-day="${d.day}" data-rest="${d.rest_planned ? 0 : 1}" ${d.rest_planned ? 'checked' : ''} ${!d.can_rest && !d.rest_planned ? 'disabled title="The days left need every one of them for the goal"' : ''}> ${d.day === today ? 'Today' : dayName(d.day)}</label>`).join('')}
+      <p class="hint">For planning only: nothing locks or unlocks. ${F.rest_taken ? '' : 'These come on top of your usual rest day. '}You can rest as long as the other days can still reach ${g.minutes} (at most ${g.daily_cap} a day).</p></div>` : '';
   return `<div class="card activity">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Beweging →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
     ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
-    <div class="fbars-wrap"><div class="fbars">${bars}</div></div>${line}${warn}${owed}
+    <div class="fchart"><div class="fbars-wrap"><div class="fbars">${bars}</div>${plan && F.need_per_day ? '<p class="hint fleg"><i class="proj"></i> about what each day ahead needs</p>' : ''}</div>${planner}</div>${line}${warn}${owed}
     <div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div>${sync}</div>`;
 }
+
+// Planning a rest day (a bar on the chart or a box beside it): saved for the week, redraws the card in place.
+async function toggleRest(el) {
+  const card = el.closest('.card.activity');
+  const wx = card && card.querySelector('#wx') ? card.querySelector('#wx').innerHTML : '';
+  try {
+    const F = await post('/api/fitness/rest', { day: el.dataset.restDay, rest: el.dataset.rest === '1' });
+    if (S.state) S.state.fitness = F;
+    if (card) {
+      card.outerHTML = activityCard(F);
+      if ($('#wx')) $('#wx').innerHTML = wx;
+    }
+  } catch (e) {
+    toast(e.message, true);
+    if (el.type === 'checkbox') el.checked = !el.checked;
+  }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-rest-day]');
+  if (el && el.tagName !== 'INPUT') toggleRest(el);
+});
+document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('input[data-rest-day]')) toggleRest(e.target); });
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.fbar[data-rest-day]')) { e.preventDefault(); toggleRest(e.target); }
+});
 
 async function loadWeather() {
   let w;

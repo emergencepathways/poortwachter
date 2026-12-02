@@ -352,9 +352,119 @@ class WeekTests(FitBase):
         self.g.add("2026-11-23 18:00:00", 30)  # Monday; Tuesday rest
         self.fit.sync("2026-11-23", self.today)
         title, body = self.fit.reminder(self.today)
-        self.assertIn("≈ 24 min a day for the next 5 days", body)
+        self.assertIn("≈ 24 min a day for the 5 workout days left.", body)
         self.assertIn("Rest day taken (Tuesday)", body)
         self.assertIn("At most 50 minutes count per day (150 over 3 workout days)", body)
+
+    # Her example: Wednesday, Monday was the rest day, 88 minutes done including today's workout.
+    def her_week(self):
+        self.goal(since="2026-11-23")
+        self.g.add("2026-11-24 18:00:00", 48)  # Tuesday (Monday: rest)
+        self.g.add("2026-11-25 08:00:00", 40)  # Wednesday, today: done and synced
+        self.fit.sync("2026-11-23", self.today)
+        return self.fit.week_view(self.today)
+
+    def test_once_today_has_synced_only_the_days_after_it_count(self):
+        v = self.her_week()
+        self.assertEqual((v["total"], v["remaining"]), (88, 62))
+        self.assertEqual((v["active_days_left"], v["need_per_day"], v["today_done"]), (4, 16, True),
+                         "Thursday to Sunday: 62 over 4 days, not over 5")
+        self.assertEqual(v["rest_day"], "2026-11-23")
+        future = [x["day"] for x in v["per_day"] if x["projected"]]
+        self.assertEqual(future, ["2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"])
+        self.assertEqual({x["projected"] for x in v["per_day"] if x["projected"]}, {16})
+        _, body = self.fit.reminder(self.today)
+        self.assertIn("≈ 16 min a day for the 4 workout days left after today.", body)
+
+    def test_before_todays_workout_syncs_today_is_one_of_the_days(self):
+        self.goal(since="2026-11-23")
+        self.g.add("2026-11-24 18:00:00", 48)
+        self.fit.sync("2026-11-23", self.today)
+        v = self.fit.week_view(self.today)
+        self.assertEqual((v["active_days_left"], v["need_per_day"], v["today_done"]), (5, 21, False), "102 over 5")
+
+    def test_a_second_workout_today_just_lowers_whats_left(self):
+        self.her_week()
+        self.g.add("2026-11-25 19:00:00", 10)  # optional: a second activity today
+        self.fit.sync("2026-11-23", self.today)
+        v = self.fit.week_view(self.today)
+        self.assertEqual((v["total"], v["active_days_left"], v["need_per_day"]), (98, 4, 13), "52 over the same 4 days")
+
+    def test_planned_rest_days_come_on_top_of_the_assumed_one(self):
+        self.goal(since="2026-11-23")
+        self.g.add("2026-11-23 18:00:00", 30)
+        self.g.add("2026-11-24 18:00:00", 30)
+        self.g.add("2026-11-25 08:00:00", 30)  # no rest day yet; today done
+        self.fit.sync("2026-11-23", self.today)
+        v = self.fit.week_view(self.today)
+        self.assertEqual((v["active_days_left"], v["need_per_day"], v["assumed_rest"]), (3, 20, True),
+                         "60 over Thu-Sun minus the assumed rest day")
+        v = self.fit.set_rest("2026-11-28", True)  # plan Saturday off as well
+        self.assertEqual((v["active_days_left"], v["need_per_day"], v["rest_planned"]), (2, 30, ["2026-11-28"]))
+        self.assertEqual([x["projected"] for x in v["per_day"]][3:], [30, 30, 0, 30])
+        self.assertEqual(self.fit.week_view(self.today)["rest_planned"], ["2026-11-28"], "saved")
+        v = self.fit.set_rest("2026-11-28", False)
+        self.assertEqual(v["active_days_left"], 3)
+
+    def test_rest_days_only_while_the_goal_stays_reachable(self):
+        self.goal(since="2026-11-23")  # at most 50 count a day
+        self.g.add("2026-11-23 18:00:00", 30)
+        self.g.add("2026-11-25 08:00:00", 20)  # Tuesday rest; 100 to go over Thu-Sun
+        self.fit.sync("2026-11-23", self.today)
+        self.fit.set_rest("2026-11-26", True)
+        v = self.fit.set_rest("2026-11-27", True)  # 100 over Sat + Sun: 50 each, exactly the cap
+        self.assertEqual((v["active_days_left"], v["need_per_day"]), (2, 50))
+        self.assertFalse(any(x["can_rest"] for x in v["per_day"]))
+        with self.assertRaises(self.fit.FitnessError):
+            self.fit.set_rest("2026-11-28", True)
+
+    def test_the_assumed_rest_day_goes_when_theres_no_room_for_it(self):
+        self.goal(since="2026-11-23")
+        for d in range(23, 27):
+            self.g.add(f"2026-11-{d} 18:00:00", 20)
+        self.g.add("2026-11-27 08:00:00", 10)  # Friday, done: 60 to go over Sat + Sun, at most 50 a day
+        self.set_now(dt.datetime(2026, 11, 27, 10, 0))
+        today = self.roster.today()
+        self.fit.sync("2026-11-23", today)
+        v = self.fit.week_view(today)
+        self.assertEqual((v["active_days_left"], v["need_per_day"], v["assumed_rest"]), (2, 30, False))
+        self.assertIn("No room left for a rest day", self.fit.reminder(today)[1])
+
+    def test_no_rest_on_a_past_day_or_one_with_an_activity(self):
+        v = self.her_week()
+        for day in ("2026-11-24", "2026-11-25", "2026-11-16"):
+            with self.assertRaises(self.fit.FitnessError):
+                self.fit.set_rest(day, True)
+        self.fit.set_rest("2026-11-27", True)
+        self.g.add("2026-11-27 18:00:00", 30)  # she worked out on the planned day after all
+        self.fit.sync("2026-11-23", "2026-11-27")
+        self.set_now(dt.datetime(2026, 11, 28, 10, 0))
+        v = self.fit.week_view(self.roster.today())
+        self.assertEqual(v["rest_planned"], [], "an activity on the day wins")
+
+    def test_a_planned_rest_day_that_passed_doesnt_use_up_the_assumed_one(self):
+        self.goal(since="2026-11-23")
+        self.g.add("2026-11-23 18:00:00", 30)
+        self.g.add("2026-11-24 18:00:00", 30)
+        self.g.add("2026-11-25 08:00:00", 30)
+        self.fit.sync("2026-11-23", self.today)
+        self.fit.set_rest("2026-11-26", True)  # Thursday off, planned on top
+        self.set_now(dt.datetime(2026, 11, 27, 10, 0))  # Friday
+        v = self.fit.week_view(self.roster.today())
+        self.assertFalse(v["rest_taken"])
+        self.assertTrue(v["assumed_rest"], "the usual rest day is still assumed")
+
+    def test_the_plan_is_for_this_week_only(self):
+        v = self.her_week()
+        self.fit.set_rest("2026-11-29", True)
+        with self.assertRaises(self.fit.FitnessError):
+            self.fit.set_rest("2026-12-01", True)
+        self.set_now(dt.datetime(2026, 11, 30, 10, 0))
+        self.assertEqual(self.fit.week_view(self.roster.today())["rest_planned"], [])
+
+    def test_activity_types_by_day(self):
+        v = self.her_week()
+        self.assertEqual(v["per_day"][1]["types"], ["running"])
 
     def test_the_reminder_starts_before_the_goal_does(self):
         self.fit.set_goal({"on": True, "minutes": 150, "days": 3})

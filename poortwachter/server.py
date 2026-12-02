@@ -861,6 +861,12 @@ def api_fitness(h, m):
     return fitness.week_view()
 
 
+@route("POST", r"/api/fitness/rest")
+def api_fitness_rest(h, m):
+    b = h.json()
+    return fitness.set_rest(str(b.get("day", "")), bool(b.get("rest", True)))
+
+
 @route("GET", r"/api/anki/decks")
 def api_anki_decks(h, m):
     try:

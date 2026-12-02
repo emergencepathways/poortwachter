@@ -323,7 +323,7 @@ label.btn { cursor: pointer; }
 /* Garmin activity */
 .card.activity .bar { margin: 10px 0; }
 .fbars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 96px; margin: 8px 0 10px; }
-.fbar { display: grid; grid-template-rows: 1fr auto auto; align-items: end; text-align: center; font-size: .75rem; color: var(--muted); }
+.fbar { display: grid; grid-template-rows: auto 1fr auto auto; align-items: end; text-align: center; font-size: .75rem; color: var(--muted); }
 .fbar i { display: block; background: var(--good); border-radius: 4px 4px 0 0; min-height: 2px; width: 70%; margin: 0 auto; }
 .fbar.today i { background: var(--oranje); }
 .fbar.future i { background: transparent; }
@@ -331,6 +331,22 @@ label.btn { cursor: pointer; }
 .fbar i { position: relative; overflow: hidden; }
 .fbar i u { position: absolute; left: 0; right: 0; bottom: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--ink) 25%, transparent) 0 4px, transparent 4px 8px); }
 .fbars-wrap { position: relative; }
+.fbars { height: 116px; }
+.fbar .ficons { font-style: normal; font-size: .9rem; line-height: 1.2; min-height: 1.2em; white-space: nowrap; overflow: hidden; }
+.fbar i.proj, .fleg i.proj { background: transparent; border: 2px dashed var(--good); border-bottom: 0; box-sizing: border-box; opacity: .85; }
+.fbar.today i.proj { border-color: var(--oranje); }
+.fbar i.rest { background: transparent; height: auto; font-style: normal; font-size: 1.1rem; min-height: 0; }
+.fbar.plannable { cursor: pointer; border-radius: 6px; }
+.fbar.plannable:hover, .fbar.plannable:focus-visible { background: color-mix(in srgb, var(--good) 10%, transparent); outline: none; }
+.fchart { display: flex; gap: 16px; align-items: flex-start; }
+.fchart .fbars-wrap { flex: 1; min-width: 0; }
+.fplan { flex: 0 0 170px; border-left: 1px solid var(--line, #e5e0d6); padding-left: 12px; }
+.fplan h3 { margin: 4px 0 6px; font-size: .9rem; }
+.fplan label.inline { display: flex; gap: 6px; align-items: center; margin: 2px 0; font-size: .88rem; }
+.fplan .hint { font-size: .75rem; margin: 6px 0 0; }
+.fleg { margin: -4px 0 6px; font-size: .75rem; display: flex; gap: 6px; align-items: center; }
+.fleg i.proj { display: inline-block; width: 14px; height: 12px; border-radius: 3px 3px 0 0; }
+@media (max-width: 640px) { .fchart { flex-direction: column; } .fplan { border-left: 0; padding-left: 0; flex-basis: auto; } }
 .wx { border-top: 1px solid var(--line, #e5e0d6); margin-top: 10px; }
 .wxprefs { overflow-x: auto; }
 .wxprefs table { border-collapse: collapse; font-size: .82rem; }

@@ -449,9 +449,35 @@ def _penalty(day, week):
     db.log("fitness", f"{day}: {PENALTY_TASKS} extra study tasks for the missed activity week of {week}")
 
 
+def rest_plan(start):
+    """The rest days planned for the week starting `start` (planning only: they never lock or unlock anything)."""
+    p = db.get_setting("fitness_rest_plan") or {}
+    return sorted(p.get("days") or []) if p.get("week") == start else []
+
+
+def _plan(day, start, g, total, per, idx, planned, extra_rest=0):
+    """The days still ahead and what they need. Today is one of them until an activity has synced for it; after that
+    the projection is spread over the days after today only (a second activity today just lowers what's left).
+    One rest day is assumed until one is taken; planned rest days come on top of it. The assumed one is dropped
+    when the days ahead can't hold what's left without it (at most the daily cap counts a day)."""
+    first = idx + 1 if per[idx]["minutes"] > 0 else idx
+    ahead = [x["day"] for x in per[first:]]
+    planned = [d for d in planned if d in ahead]
+    past_rest = next((x["day"] for x in per[:idx]
+                      if x["minutes"] == 0 and x["day"] not in rest_plan(start)), None)
+    remaining = max(0, g["minutes"] - total)
+    open_days = len(ahead) - len(planned) - extra_rest
+    assumed = 1 if (not past_rest and open_days > 1
+                    and remaining <= (open_days - 1) * g["daily_cap"]) else 0
+    active = max(0, open_days - assumed)
+    need = -(-remaining // active) if remaining and active else 0
+    return {"ahead": ahead, "planned": planned, "past_rest": past_rest, "assumed_rest": bool(assumed),
+            "active": active, "need": need, "fits": remaining <= active * g["daily_cap"], "remaining": remaining}
+
+
 def week_view(day=None):
     """For the Today page and the reminder: this week day by day, the last 7 days, the pace, and the minutes a day
-    still needed (one rest day). Before a goal starts, next week's goal is shown as a preview."""
+    still needed on the days ahead (see _plan). Before a goal starts, next week's goal is shown as a preview."""
     day = day or roster.today()
     start = week_start(day)
     g, preview = goal_for(start), False
@@ -462,23 +488,56 @@ def week_view(day=None):
     days = week_days(start)
     idx = days.index(day)
     total = acc["counted"]
-    rest_day = next((x["day"] for x in acc["per"][:idx] if x["minutes"] == 0), None)
-    days_left = 7 - idx  # today included
-    active_left = days_left - (0 if rest_day or days_left <= 1 else 1)
-    remaining = max(0, g["minutes"] - total)
-    need_per_day = -(-remaining // max(active_left, 1)) if remaining else 0
-    today_counted = acc["per"][idx]["counted"]
-    reachable = total + (g["daily_cap"] - today_counted) + g["daily_cap"] * (days_left - 1) >= g["minutes"]
+    per = acc["per"]
+    p = _plan(day, start, g, total, per, idx, rest_plan(start))
+    remaining = p["remaining"]
+    today_counted = per[idx]["counted"]
+    reachable = total + (g["daily_cap"] - today_counted) + g["daily_cap"] * (6 - idx) >= g["minutes"]
+    can_more = remaining > 0 and _plan(day, start, g, total, per, idx, p["planned"], extra_rest=1)["fits"]
+    types = {}
+    for a in db.connect().execute("SELECT day, type_key FROM fitness_activities WHERE day >= ? AND day <= ? "
+                                  "ORDER BY start_local", (days[0], days[-1])):
+        types.setdefault(a["day"], []).append(a["type_key"])
+    for x in per:
+        x["types"] = types.get(x["day"], [])
+        x["ahead"] = x["day"] in p["ahead"]
+        x["rest_planned"] = x["day"] in p["planned"]
+        x["projected"] = p["need"] if x["ahead"] and not x["rest_planned"] else 0
+        x["can_rest"] = x["ahead"] and not x["rest_planned"] and can_more
     expected = g["minutes"] * min(idx, ACTIVE_DAYS) / ACTIVE_DAYS  # by the start of today
     rolling = sum(day_minutes(_add(day, -i), g["metric"]) for i in range(7))  # today and the 6 days before
     behind = g["on"] and total < expected * 0.9 and remaining > 0
     last = db.get_setting("garmin_last_sync") or {}
-    return {"goal": g, "preview": preview, "total": total, "remaining": remaining, "per_day": acc["per"],
-            "need_per_day": need_per_day, "active_days_left": active_left, "rest_taken": bool(rest_day),
-            "rest_day": rest_day, "expected_by_today": round(expected), "behind": behind, "reachable": reachable,
+    return {"goal": g, "preview": preview, "total": total, "remaining": remaining, "per_day": per,
+            "need_per_day": p["need"], "active_days_left": p["active"], "today_done": per[idx]["minutes"] > 0,
+            "rest_taken": bool(p["past_rest"]), "rest_day": p["past_rest"], "assumed_rest": p["assumed_rest"],
+            "rest_planned": p["planned"], "plan_fits": p["fits"],
+            "expected_by_today": round(expected), "behind": behind, "reachable": reachable,
             "daily_cap": g["daily_cap"], "today_counted": today_counted, "rolling_7d": rolling,
             "rolling_avg": round(rolling / 7, 1), "ledger": led, "today": day_minutes(day, g["metric"]),
             "key_set": key_set(), "last_sync": last.get("at"), "sync_error": last.get("error")}
+
+
+def set_rest(day, rest):
+    """Plan (or unplan) a rest day this week, for planning only. A rest day can be planned on a day ahead without an
+    activity, as long as the days left can still hold the goal under the daily cap."""
+    today = roster.today()
+    start = week_start(today)
+    if week_start(day) != start:
+        raise FitnessError("Rest days can be planned for this week only.")
+    v = week_view(today)
+    row = next(x for x in v["per_day"] if x["day"] == day)
+    planned = [d for d in rest_plan(start) if d != day]
+    if rest:
+        if not row["ahead"]:
+            raise FitnessError("A rest day can be planned on today (before any activity) or a day ahead.")
+        if not row["can_rest"] and not row["rest_planned"]:
+            raise FitnessError(f"With at most {v['daily_cap']} minutes a day, the days left need every one of them "
+                               f"for the {v['remaining']} minutes still to go.")
+        planned.append(day)
+    db.set_setting("fitness_rest_plan", {"week": start, "days": sorted(planned)})
+    db.log("fitness", f"rest day {'planned' if rest else 'unplanned'}: {day}")
+    return week_view(today)
 
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -497,11 +556,12 @@ def reminder(day=None):
     if v["remaining"] <= 0:
         return ("Activity: weekly goal reached", f"{v['total']} of {g['minutes']} minutes this week. Goed bezig!")
     rest = (f"Rest day taken ({DAY_NAMES[dt.date.fromisoformat(v['rest_day']).weekday()]})." if v["rest_taken"]
-            else "Your rest day is still free.")
+            else "Your rest day is still free." if v["assumed_rest"] else "No room left for a rest day.")
     lines = [f"{v['total']} of {g['minutes']} minutes this week"
              + (" (a practice run: the goal starts Monday)" if v["preview"] else "") + ".",
-             f"≈ {v['need_per_day']} min a day for the next {v['active_days_left']} day"
-             f"{'s' if v['active_days_left'] != 1 else ''}. {rest}",
+             f"≈ {v['need_per_day']} min a day for the {v['active_days_left']} workout day"
+             f"{'s' if v['active_days_left'] != 1 else ''} left{' after today' if v['today_done'] else ''}"
+             f"{_planned_text(v)}. {rest}",
              f"At most {g['daily_cap']} minutes count per day ({g['minutes']} over {g['days']} workout days)."]
     if not v["reachable"]:
         lines.append("At most the daily cap counts, so the goal is out of reach this week: do what you can.")
@@ -509,6 +569,11 @@ def reminder(day=None):
         lines.append(f"Behind the pace ({v['expected_by_today']} by today): don't leave it all for Sunday.")
     title = "Activity: behind this week" if v["behind"] else "Activity today"
     return (title, " ".join(lines))
+
+
+def _planned_text(v):
+    names = [DAY_NAMES[dt.date.fromisoformat(d).weekday()] for d in v["rest_planned"]]
+    return f" (rest planned: {', '.join(names)})" if names else ""
 
 
 def pace_warning(day=None):

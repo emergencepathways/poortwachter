@@ -2,6 +2,25 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.19.0] - 2026-12-02
+
+### Fixed
+- Activity: the minutes a day still needed counted today as a day to work out even after today's workout had
+  synced (Wednesday with the rest day taken said "for the next 5 days" instead of 4). Once an activity has synced
+  for today, what's left is spread over the days after today only. A second workout on the same day isn't expected;
+  if one syncs it simply lowers what the other days need.
+
+### Added
+- The activity chart shows an icon for each activity's type (our own emoji; Garmin's logos are theirs) and, on the
+  days ahead, a dashed bar with about how many minutes each day needs.
+- Planning rest days: next to the chart (or by clicking a day ahead) a rest day can be planned on any day ahead
+  without an activity. Planned rest days come on top of the usual weekly rest day and change the minutes a day; one
+  can be added as long as the days left can still reach the goal with at most the daily cap a day. They're saved
+  for the week and used by the daily reminder too. They're for planning only: nothing locks or unlocks. An activity
+  on a planned day wins over the plan, and a planned rest day that has passed doesn't use up the usual one.
+- When the days left can't hold the goal with the usual rest day as well, it's no longer assumed ("No room left
+  for a rest day").
+
 ## [4.18.0] - 2026-12-02
 
 ### Changed
