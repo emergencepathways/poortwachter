@@ -422,6 +422,10 @@ def _penalty(day, week):
     if week in done or week_start(day) != _add(week, 7):
         return
     db.set_setting("fitness_penalties", (done + [week])[-20:])
+    from . import reserve
+    lost = reserve.wipe(day, f"activity week of {week} missed")
+    if lost:
+        db.log("fitness", f"{day}: the reserve ({lost} min) is gone: activity week of {week} missed")
     conn = db.connect()
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE day = ?", (day,)).fetchone()[0]
     on_day = {r["activity_id"] for r in conn.execute("SELECT activity_id FROM tasks WHERE day = ?", (day,))}
@@ -533,7 +537,7 @@ def set_rewards(new):
 
 
 def reward_minutes(day):
-    """Extra play minutes earned by today's activity (play-time mode only)."""
+    """Play minutes earned by today's activity, for the reserve (reserve.earn_activity)."""
     r = rewards_setting(day)
     if not r["on"] or not key_set():
         return 0

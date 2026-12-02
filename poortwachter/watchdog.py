@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from . import alerts, config, db, fitness, play, roster
+from . import alerts, config, db, fitness, play, reserve, roster
 
 # Process names (as in /proc/PID/comm, max 15 chars). Steam's helpers with
 # generic names (reaper, pv-bwrap) are caught by their command line instead,
@@ -214,6 +214,10 @@ class Watchdog(threading.Thread):
             self.last_auto = time.time()
             from . import actions
             actions.auto_check_all()
+            try:
+                reserve.check()  # extra cards, pages, Anki decks, activity → the play-time reserve
+            except Exception as e:  # noqa: BLE001
+                db.log("reserve-error", repr(e)[:300])
         state = roster.lock_state()
         self.pace(user, state["day"])
         p = state.get("play") or {}

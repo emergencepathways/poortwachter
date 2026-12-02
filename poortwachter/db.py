@@ -65,6 +65,19 @@ CREATE TABLE IF NOT EXISTS play_rounds (   -- play-time mode: one row per hour o
     ended_at   REAL,
     PRIMARY KEY (day, round)
 );
+CREATE TABLE IF NOT EXISTS reserve_ledger (    -- the reserve of play time: every minute earned, used, refunded, lost
+    id      INTEGER PRIMARY KEY,
+    ts      REAL NOT NULL,
+    day     TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    minutes INTEGER NOT NULL,
+    note    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS reserve_ledger_day ON reserve_ledger (day, kind);
+CREATE TABLE IF NOT EXISTS play_bank (           -- the one round a day that was banked into the reserve
+    day   TEXT PRIMARY KEY,
+    round INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS play_bonus (        -- play-time mode: extra minutes earned by activity, used per day
     day  TEXT PRIMARY KEY,
     used REAL NOT NULL DEFAULT 0
@@ -481,6 +494,9 @@ def _migrate(conn):
         conn.execute("ALTER TABLE tasks ADD COLUMN event_id INTEGER")
     if "ical_key" not in _columns(conn, "sessions"):
         conn.execute("ALTER TABLE sessions ADD COLUMN ical_key TEXT")
+    if "extra" not in _columns(conn, "play_rounds"):  # reserve time added to an hour, and whether it was offered
+        conn.execute("ALTER TABLE play_rounds ADD COLUMN extra REAL NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE play_rounds ADD COLUMN asked INTEGER NOT NULL DEFAULT 0")
     if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round
         conn.execute("ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0")
     if "time" not in _columns(conn, "tasks"):

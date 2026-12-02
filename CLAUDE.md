@@ -10,7 +10,7 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   via the Claude API), `actions.py` (how each task kind is completed), `verify_*.py` (Anki, Boekenwurm),
   `watchdog.py` (closes Steam; `Jobs` runs calendar import), `server.py` (local web app + JSON API
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
-  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
+  `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `reserve.py` (earned play time), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
@@ -47,6 +47,12 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   tones + espeak-ng voice, nl default, via paplay/pw-play/aplay; notifications hide behind fullscreen games); at 0 Steam is closed at once and a fresh round of ≥ 90 min (tasks.round ≥ 1, counts 0, today only, no
   Anki / BW cards / BW diary, editable while it keeps 90 min) earns the next hour. BW reading in a round (max one)
   counts only reading on top of a baseline taken when the round appears (progress.since).
+  Reserve (reserve.py, ledger in reserve_ledger, cap 6 h, earned in any mode): 90 BW cards +45/day; BW pages beyond
+  today's reading tasks +5/page max 30/day; Anki top-level deck finished today (reviewed, nothing due; new cards
+  don't count) +15, 2/day; bonus tasks done after the study half their time max 60/day; Garmin activity rewards.
+  Offered when an hour opens (play.extend adds play_rounds.extra); unplayed added time refunded the next day. Bank a
+  waiting round once a day (play_bank): done = +90 to the reserve, Steam stays shut, next round drawn. A missed
+  fitness week empties it.
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key

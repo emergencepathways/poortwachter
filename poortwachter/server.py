@@ -17,7 +17,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (__version__, actions, alerts, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
-               speech, weather,
+               reserve, speech, weather,
                textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
@@ -175,6 +175,8 @@ def api_state(h, m):
         "history": roster.history(21),
         "emergency_30d": unlocks,
         "fitness": fitness.week_view(t) if fitness.key_set() or fitness.goal_for(fitness.week_start(t))["on"] else None,
+        "reserve": reserve.balance(),
+        "playtime_on": play.on(t) or play.on(tm),
         "fitness_setup": {"set_up": bool(db.get_setting("fitness_goal")),
                           "dismissed": bool(db.get_setting("fitness_setup_dismissed"))},
         "categories": CATEGORIES,
@@ -269,6 +271,29 @@ def api_add_mystery(h, m):
     day = m.group(1)
     roster.add_mystery(day, b.get("category") or None)
     return day_view(day)
+
+
+@route("GET", r"/api/reserve")
+def api_reserve(h, m):
+    return reserve.view()
+
+
+@route("POST", r"/api/play/extend")
+def api_play_extend(h, m):
+    play.extend(int(h.json().get("minutes") or 0))
+    return api_state(h, m)
+
+
+@route("POST", r"/api/play/skip_reserve")
+def api_play_skip_reserve(h, m):
+    play.skip_reserve()
+    return api_state(h, m)
+
+
+@route("POST", r"/api/play/bank")
+def api_play_bank(h, m):
+    play.set_bank(bool(h.json().get("on", True)))
+    return api_state(h, m)
 
 
 @route("GET", r"/api/play/choices")

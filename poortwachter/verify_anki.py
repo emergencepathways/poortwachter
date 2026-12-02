@@ -154,3 +154,36 @@ def check(params, day):
     if due_left is not None:
         msg += f" · {due_left} due cards left"
     return {"ok": ok, "message": msg, "value": reviews, "target": target, "due_left": due_left}
+
+
+def finished_decks(day):
+    """Top-level decks (with their subdecks) reviewed in today with nothing due any more: learning cards due now and
+    review cards due today. New cards don't count as left. For the reserve (reserve.earn_anki)."""
+    path = collection_path()
+    if not path:
+        return []
+    since_ms = int(roster.day_start_ts(day) * 1000)
+    out = []
+    with _Snapshot(path) as conn:
+        crt = conn.execute("SELECT crt FROM col").fetchone()[0]
+        today_n = int((time.time() - crt) // 86400)
+        try:
+            names = {r["id"]: r["name"].replace("\x1f", "::") for r in conn.execute("SELECT id, name FROM decks")}
+        except sqlite3.OperationalError:
+            import json
+            names = {int(k): d["name"] for k, d in json.loads(conn.execute("SELECT decks FROM col").fetchone()[0]).items()}
+        for top in sorted({n.split("::")[0] for n in names.values()}):
+            dids = [i for i, n in names.items() if n == top or n.startswith(top + "::")]
+            marks = ",".join("?" * len(dids))
+            reviewed = conn.execute(
+                f"SELECT COUNT(*) FROM revlog r JOIN cards c ON c.id = r.cid WHERE r.id >= ? AND c.did IN ({marks})",
+                [since_ms, *dids]).fetchone()[0]
+            if not reviewed:
+                continue
+            due = conn.execute(
+                f"SELECT COUNT(*) FROM cards WHERE did IN ({marks}) AND "
+                "((queue IN (2, 3) AND due <= ?) OR (queue = 1 AND due <= ?))",
+                [*dids, today_n, int(time.time())]).fetchone()[0]
+            if due == 0:
+                out.append(top)
+    return out

@@ -656,6 +656,8 @@ def save_progress(task_id, progress):
 
 def complete(task_id, evidence):
     t = task(task_id)
+    # A bonus task done after the day's study is complete earns reserve time (reserve.py).
+    before = lock_state(t["day"]) if t["day"] == today() and not t["counts"] and not t.get("round") else None
     db.connect().execute(
         "UPDATE tasks SET status = 'done', completed_at = ?, evidence = ? WHERE id = ?",
         (time.time(), json.dumps(evidence), task_id))
@@ -663,6 +665,9 @@ def complete(task_id, evidence):
     st = lock_state(t["day"]) if t["day"] == today() else None
     if st and st["reason"] == "complete" and t["counts"]:
         db.log("unlocked", f"{t['day']}: roster complete")
+    if before and before["reason"] in ("complete", "free_day", "install_day") and t["status"] != "done":
+        from . import reserve
+        reserve.earn_bonus_task(t)
     return st
 
 

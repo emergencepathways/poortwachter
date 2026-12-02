@@ -115,8 +115,8 @@ function renderLock() {
   } else if (P.phase === 'play') {
     const m = Math.ceil(P.seconds_left / 60);
     icon = P.urgent ? '⏰' : '🎮'; title = `Speeltijd: ${m} min left${P.hour > 1 ? ` (hour ${P.hour})` : ''}`;
-    sub = `Play-time mode: counted while Steam is open${P.bonus_total ? `, including ${Math.round(P.bonus_left / 60)} of ${Math.round(P.bonus_total / 60)} bonus minutes earned by activity` : ''}. Warnings at 30, 15 and 5 minutes; then Steam closes and 90 minutes of study earn the next hour.`;
-    pct = Math.min(100, Math.round((P.seconds_left / (3600 + (P.bonus_total || 0))) * 100));
+    sub = `Play-time mode: counted while Steam is open${P.extra ? `, including ${Math.round(P.extra / 60)} min from your reserve` : ''}. Warnings at 30, 15, 5 and 1 minutes; then Steam closes and 90 minutes of study earn the next hour.`;
+    pct = Math.min(100, Math.round((P.seconds_left / (3600 + (P.extra || 0))) * 100));
     if (P.urgent) extra = 'urgent';
   } else if (P.phase === 'study' && P.round) {
     icon = '🔒'; title = `Steam is locked: round ${P.round}, ${P.total - P.done} task${P.total - P.done === 1 ? '' : 's'} to go`;
@@ -147,7 +147,7 @@ function renderLock() {
         <div class="sub">${esc(sub)}</div>
         <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
       </div>
-      <div class="streak"><b>${st.streak}</b>day streak<br><a href="#plan" title="Free days saved" style="text-decoration:none">🏖️ ${st.pto.days} d ${st.pto.partial_hours} h</a></div>
+      <div class="streak"><b>${st.streak}</b>day streak<br><a href="#plan" title="Free days saved" style="text-decoration:none">🏖️ ${st.pto.days} d ${st.pto.partial_hours} h</a>${st.reserve ? `<br><a href="#today" title="Play time in reserve" style="text-decoration:none">⏳ ${fmtMin(st.reserve)}</a>` : ''}</div>
     </div>`;
 }
 
@@ -294,6 +294,10 @@ async function viewToday() {
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
     ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
+    ${P.phase === 'play' && !P.asked && P.reserve > 0 ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your hour is open. Add time from your reserve?</h2>
+      <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. What you add makes this session longer; what you don't play today comes back tomorrow.</p>
+      <div class="row">${[15, 30, 60].filter((m) => m <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min</button>`).join('')}<button data-extend="${P.reserve}">All (${fmtMin(P.reserve)})</button><button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
+    ${reserveCard(P)}
     ${S.state.fitness_setup && !S.state.fitness_setup.set_up && !S.state.fitness_setup.dismissed ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">🏃 Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><div class="row"><button id="fit-go">Set it up</button><button class="ghost small" id="fit-later">Not now</button></div></div></div>` : ''}
     ${S.state.fitness ? activityCard(S.state.fitness) : ''}
     ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
@@ -318,6 +322,7 @@ async function viewToday() {
   $$('[data-task]').forEach((b) => b.addEventListener('click', () => openTask(+b.dataset.task)));
   if (editRound) await wireRound();
   if ($('#wx')) loadWeather();
+  wireReserve();
   if ($('#fit-go')) $('#fit-go').onclick = async () => { await loadSettings(); fitnessSetup(); };
   if ($('#fit-later')) $('#fit-later').onclick = (e) => guard(async () => { await post('/api/settings', { fitness_setup_dismissed: true }); viewToday(); }, e.target);
   $('#add-bonus').onclick = (e) => guard(async () => { await post(`/api/day/${D.day}/add`, { activity_id: +$('#bonus-act').value, bonus: true }); viewToday(); }, e.target);
@@ -372,7 +377,7 @@ async function loadWeather() {
 function goalSummary(G, R) {
   const t = G.this_week; const n = G.next_week;
   const desc = (g) => (g.on ? `<b>${g.minutes} min</b> over <b>${g.days} workout days</b> (at most ${g.daily_cap} a day)` : '<b>no goal</b>');
-  return `<p class="hint">This week: ${desc(t)} · from ${esc(fmtDate(G.from))}: ${desc(n)}.${n.on && n.lock ? ` A missed week starts over: ${n.minutes} minutes over at least ${n.days} days before Steam opens, whatever the study, plus ${G.penalty_tasks} extra study tasks of ${G.penalty_min} minutes the next day.` : ''} Play time for activity: ${R.tomorrow.on ? `${R.tomorrow.ratio} per minute, up to ${R.tomorrow.cap} a day` : 'off'}.</p>`;
+  return `<p class="hint">This week: ${desc(t)} · from ${esc(fmtDate(G.from))}: ${desc(n)}.${n.on && n.lock ? ` A missed week starts over: ${n.minutes} minutes over at least ${n.days} days before Steam opens, whatever the study, plus ${G.penalty_tasks} extra study tasks of ${G.penalty_min} minutes the next day.` : ''} Play time for activity (into your reserve): ${R.tomorrow.on ? `${R.tomorrow.ratio} per minute, up to ${R.tomorrow.cap} a day` : 'off'}.</p>`;
 }
 
 function fitnessSetup() {
@@ -397,10 +402,10 @@ function fitnessSetup() {
        <p>If a week ends under <b>${g.minutes} minutes</b>, it starts over: Steam stays locked, <b>whatever your study</b>, until you've done <b>${g.minutes} minutes over at least ${g.days} days</b> (at most ${cap} count a day). Those minutes don't count toward the new week.</p>
        <p>Your study keeps carrying over as usual, and the next day also gets <b>2 extra study tasks of 15 minutes</b>.</p>
        <p class="muted">A broken watch or a failed sync? The emergency key (<code>sudo poortwachter noodsleutel</code>) opens everything for the day.</p>`,
-      `<label class="inline"><input type="checkbox" id="fs-r-on" ${r.on ? 'checked' : ''}> Activity earns extra play time (play-time mode)</label>
+      `<label class="inline"><input type="checkbox" id="fs-r-on" ${r.on ? 'checked' : ''}> Activity earns play time for your reserve</label>
        <label for="fs-ratio">Play minutes per activity minute</label><input type="number" id="fs-ratio" min="0" max="2" step="0.1" value="${r.ratio}" style="max-width:120px">
        <label for="fs-rcap">At most this many play minutes a day</label><input type="number" id="fs-rcap" min="0" max="240" step="5" value="${r.cap}" style="max-width:120px">
-       <p class="hint">Only once the day's study is done, after your hour of play runs out.</p>`,
+       <p class="hint">It goes into your reserve (up to 6 hours), offered whenever an hour of play opens.</p>`,
       `<p>Each day you get a reminder with the minutes a day still needed (keeping one rest day) and a suggestion for what to do, from the weather and the surf at your spot.</p>
        <label for="fs-place">Spot</label><input type="text" id="fs-place" value="${esc(w.place)}" style="max-width:220px">
        <div class="row"><input type="number" id="fs-lat" step="0.0001" value="${w.lat}" style="max-width:130px" aria-label="Latitude"><input type="number" id="fs-lon" step="0.0001" value="${w.lon}" style="max-width:130px" aria-label="Longitude"></div>
@@ -449,6 +454,37 @@ function prefCard(p, i, n) {
   </fieldset>`;
 }
 
+// -- the reserve of play time (earned by doing more than asked; offered when an hour opens)
+function reserveCard(P) {
+  const on = S.state.playtime_on || P.phase || S.state.reserve;
+  if (!on) return '';
+  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b> <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve ? ' · <a href="#" id="extend-more">add some to this hour</a>' : ''}</span></summary>
+    <div id="reserve-detail"><p class="hint">Loading…</p></div></details>`;
+}
+
+async function wireReserve() {
+  $$('[data-extend]').forEach((b) => { b.onclick = (e) => guard(async () => { await post('/api/play/extend', { minutes: +b.dataset.extend }); toast(`+${b.dataset.extend} min added to this session.`); viewToday(); }, e.target); });
+  if ($('#extend-no')) $('#extend-no').onclick = (e) => guard(async () => { await post('/api/play/skip_reserve'); viewToday(); }, e.target);
+  if ($('#extend-more')) $('#extend-more').onclick = (e) => guard(async () => { e.preventDefault(); const m = +prompt(`Add how many minutes? (you have ${S.state.reserve})`, '15'); if (m > 0) { await post('/api/play/extend', { minutes: m }); viewToday(); } });
+  if ($('#bank-on')) $('#bank-on').onclick = (e) => guard(async () => { await post('/api/play/bank', { on: true }); toast('This round goes into your reserve.'); viewToday(); }, e.target);
+  if ($('#bank-off')) $('#bank-off').onclick = (e) => guard(async () => { await post('/api/play/bank', { on: false }); viewToday(); }, e.target);
+  const box = $('#reserve-detail');
+  if (!box) return;
+  const R = await api('/api/reserve');
+  const t = R.today; const L = R.limits;
+  const row = (label, got, max, how) => `<tr><td>${label}</td><td>${got ? `<b>+${got}</b>` : '–'} / ${max} min</td><td class="muted">${how}</td></tr>`;
+  box.innerHTML = `<table class="oef-table"><tbody>
+      ${row('Boekenwurm: 90 cards', t.bw_cards, L.bw_cards, 'three sets of 30 in a day')}
+      ${row('Boekenwurm: extra pages', t.bw_pages, L.bw_pages, '5 min a page beyond what today asks')}
+      ${row('Anki: finished decks', t.anki_deck, L.anki_deck, '15 min a deck with nothing left to review, 2 a day')}
+      ${row('Bonus tasks', t.bonus_task, L.bonus_task, 'half their time, after the day\'s study')}
+      ${row('Garmin activity', t.activity, '–', 'set in Beweging → fitness plan')}
+      <tr><td>Banked round</td><td>${t.banked ? '<b>+90</b>' : '–'} / 90 min</td><td class="muted">once a day, in play-time mode</td></tr>
+    </tbody></table>
+    <p class="hint">Up to 6 hours. A missed weekly activity goal empties the reserve.</p>
+    ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${esc(l.label)}${l.kind === 'anki_deck' ? ` <span class="muted">${esc(l.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+}
+
 // -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)
 function roundSection(r, tasks, editable) {
   const total = tasks.reduce((n, t) => n + t.est_min, 0);
@@ -457,6 +493,9 @@ function roundSection(r, tasks, editable) {
     <div class="tasks">${tasks.map((t) => `<div class="roundtask">${taskCard(t)}${editable && t.status !== 'done' ? `<div class="row small-actions">
       <select data-swap-for="${t.id}" aria-label="Swap for"><option value="">Swap for…</option></select>
       <button class="ghost small" data-round-remove="${t.id}" title="Only while the round keeps 90 minutes">Remove</button></div>` : ''}</div>`).join('')}</div>
+    ${editable && (S.state.lock.play.can_bank || S.state.lock.play.banking) ? `<div class="card ${S.state.lock.play.banking ? 'ok-card' : ''}" style="margin-top:10px">
+      ${S.state.lock.play.banking ? `<p style="margin:0 0 6px"><b>🏦 Banking this round.</b> When it's done, <b>${S.state.lock.play.bank_minutes} minutes</b> go into your reserve and Steam stays closed; a fresh round then opens it.</p><button class="ghost small" id="bank-off">Use this round to open Steam instead</button>`
+        : `<p style="margin:0 0 6px"><b>Bank this round instead?</b> Do it now for <b>+${S.state.lock.play.bank_minutes} minutes</b> in your reserve (for a later session); Steam stays closed and a fresh round opens it. Once a day.</p><button class="ghost small" id="bank-on">🏦 Bank this round</button>`}</div>` : ''}
     ${editable ? `<div class="card" style="margin-top:10px"><div class="row">
       <select id="round-act" style="max-width:360px" aria-label="Activity"></select>
       <button class="ghost" id="round-add">+ Add to this round</button></div>

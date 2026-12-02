@@ -381,26 +381,26 @@ class RewardTests(FitBase):
             if t["counts"]:
                 self.roster.complete(t["id"], {})
 
-    def test_activity_extends_the_hour_up_to_the_cap(self):
+    def test_activity_goes_into_the_reserve_up_to_the_cap(self):
+        from poortwachter import reserve
         self.g.add("2026-11-25 07:00:00", 60)  # 60 min × 0.5 = 30, capped at 20
         self.fit.sync(self.today, self.today)
+        reserve.check(self.today)
+        self.assertEqual(reserve.balance(), 20)
+        reserve.check(self.today)
+        self.assertEqual(reserve.balance(), 20, "booked once")
         st = self.roster.lock_state(self.today)
-        self.assertEqual(st["play"]["seconds_left"], 3600 + 20 * 60)
+        self.assertEqual(st["play"]["seconds_left"], 3600, "the hour itself isn't stretched by itself")
+        self.play.extend(20)
+        self.assertEqual(self.roster.lock_state(self.today)["play"]["seconds_left"], 3600 + 20 * 60)
         alerts = []
-        for _ in range(360):
-            alerts += self.play.use(self.today, 0, 10)["alerts"]
-        st = self.roster.lock_state(self.today)
-        self.assertTrue(st["unlocked"], "the bonus keeps it open after the hour")
-        self.assertEqual(st["play"]["seconds_left"], 1200)
-        self.assertEqual(alerts, [30], "warnings count the bonus: 30 minutes left came during the hour")
         ended = False
-        for _ in range(120):
+        for _ in range(480):
             r = self.play.use(self.today, 0, 10)
             alerts += r["alerts"]
             ended = ended or r["ended"]
         self.assertTrue(ended)
-        self.assertEqual(alerts, [30, 15, 5, 1])
-        self.assertFalse(self.roster.lock_state(self.today)["unlocked"])
+        self.assertEqual(alerts, [30, 15, 5, 1], "warnings count the added time")
 
     def test_changes_start_tomorrow(self):
         self.fit.set_rewards({"on": True, "ratio": 2, "cap": 240})

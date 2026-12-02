@@ -14,8 +14,9 @@
 - The emergency key (either form) still opens Steam for the rest of the day. (The owner plans to limit how often it
   works in this mode later.)
 - Switching the mode on or off applies from the next day, so nothing can weaken today.
-- Activity rewards (fitness.reward_minutes): Garmin activity today earns extra play minutes, a daily pool used once an
-  hour runs out (before Steam closes). Only while play is open anyway, so it never replaces study.
+- The reserve (reserve.py): extra play time earned by doing more than asked (and Garmin activity). When an hour
+  opens the app offers it; minutes added extend that hour. Once a day a waiting round can be banked instead: doing
+  it adds 90 minutes to the reserve, Steam stays shut, and a fresh round is drawn to open it.
 """
 
 import json
@@ -152,7 +153,7 @@ def generate_round(day, rnd, rng=None):
 
 def state(day, base_reason):
     """Where today stands in play-time mode, or None when the mode is off. Moves on by itself: grants an hour when
-    its study is done and draws the next round when an hour is used up."""
+    its study is done, draws the next round when an hour is used up, and books a banked round into the reserve."""
     if not on(day):
         return None
     if base_reason in ("emergency", "emergency_free_day"):
@@ -164,62 +165,58 @@ def state(day, base_reason):
             return {"phase": "study", "round": 0}
         _grant(day, 0)
         cur = _rows(day)[-1]
-    if cur["used"] < PLAY_SECONDS or _bonus_left(day) > 0:
+    if cur["used"] < _length(cur):
         return _play_view(cur)
     nxt = cur["round"] + 1
-    if not round_tasks(day, nxt):
-        generate_round(day, nxt)
-    if _study_done(day, nxt, base_reason):
+    while True:  # a banked round that's done is booked into the reserve and skipped
+        if not round_tasks(day, nxt):
+            generate_round(day, nxt)
+        if not _study_done(day, nxt, base_reason):
+            break
+        if _banked_round(day) == nxt:  # banked: the time goes into the reserve, Steam stays shut
+            from . import reserve
+            reserve.bank_round(day, nxt)
+            nxt += 1
+            continue
         _grant(day, nxt)
         return _play_view(_rows(day)[-1])
     tasks = round_tasks(day, nxt)
+    banked = _banked_round(day)
     return {"phase": "study", "round": nxt, "done": sum(t["status"] == "done" for t in tasks), "total": len(tasks),
             "minutes_left": _round_minutes([t for t in tasks if t["status"] != "done"]),
-            "minutes": _round_minutes(tasks), "hours_played": len(rows)}
+            "minutes": _round_minutes(tasks), "hours_played": len(rows),
+            "banking": banked == nxt, "can_bank": banked is None, "bank_minutes": BANK_MINUTES}
 
 
-def _bonus_total(day):
-    from . import fitness
-    return fitness.reward_minutes(day) * 60
+BANK_MINUTES = 90
 
 
-def _bonus_used(day):
-    r = db.connect().execute("SELECT used FROM play_bonus WHERE day = ?", (day,)).fetchone()
-    return r["used"] if r else 0.0
+def _banked_round(day):
+    r = db.connect().execute("SELECT round FROM play_bank WHERE day = ?", (day,)).fetchone()
+    return r["round"] if r else None
 
 
-def _bonus_left(day):
-    return max(0.0, _bonus_total(day) - _bonus_used(day))
+def _length(row):
+    return PLAY_SECONDS + (row["extra"] or 0)
 
 
 def _play_view(row):
-    bonus = _bonus_left(row["day"])
-    left = max(0, PLAY_SECONDS - row["used"]) + bonus
+    from . import reserve
+    left = max(0, _length(row) - row["used"])
     return {"phase": "play", "round": row["round"], "seconds_left": int(left), "used": int(row["used"]),
-            "hour": row["round"] + 1, "urgent": left <= 5 * 60, "bonus_left": int(bonus),
-            "bonus_total": int(_bonus_total(row["day"])), "on_bonus": row["used"] >= PLAY_SECONDS}
+            "hour": row["round"] + 1, "urgent": left <= 5 * 60, "extra": int(row["extra"] or 0),
+            "asked": bool(row["asked"]), "reserve": reserve.balance()}
 
 
 def use(day, rnd, seconds):
     """Add time Steam was open to the current hour. Returns the warnings to give now and whether the hour ran out."""
     conn = db.connect()
     row = conn.execute("SELECT * FROM play_rounds WHERE day = ? AND round = ?", (day, rnd)).fetchone()
-    bonus_left = _bonus_left(day)
-    if not row or (row["used"] >= PLAY_SECONDS and bonus_left <= 0):
+    if not row or row["used"] >= _length(row):
         return {"alerts": [], "ended": False, "seconds_left": 0}
-    add = max(0.0, min(float(seconds), MAX_GAP))
-    used = row["used"]
-    if used < PLAY_SECONDS:
-        spill = max(0.0, used + add - PLAY_SECONDS)
-        used = min(PLAY_SECONDS, used + add)
-    else:
-        spill = add
-    if spill:  # past the hour: from the activity bonus
-        conn.execute("INSERT INTO play_bonus (day, used) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET used = used + ?",
-                     (day, spill, spill))
-        bonus_left = _bonus_left(day)
-    left = (PLAY_SECONDS - used) + bonus_left
-    # Warnings whose moment is well ahead again (more bonus came in) can come again.
+    used = min(_length(row), row["used"] + max(0.0, min(float(seconds), MAX_GAP)))
+    left = _length(row) - used
+    # Warnings whose moment is well ahead again (reserve time was added) can come again.
     given = [m for m in json.loads(row["alerts"]) if left <= m * 60 + 30]
     new = [m for m in ALERTS if m not in given and left <= m * 60 and left > 0]
     # Only the most urgent of several thresholds crossed at once (e.g. after a long pause) is shown.
@@ -230,6 +227,57 @@ def use(day, rnd, seconds):
     if ended:
         db.log("play", f"{day}: hour {rnd + 1} of play used up")
     return {"alerts": shown, "ended": ended, "seconds_left": int(left)}
+
+
+# ---------------------------------------------------------------- the reserve: adding to an hour, banking a round
+
+
+def extend(minutes):
+    """Add reserve minutes to the hour that's open now (any time while it's open)."""
+    from . import reserve
+    day = roster.today()
+    st = roster.lock_state(day).get("play") or {}
+    if st.get("phase") != "play":
+        raise PlayError("Reserve time can be added while an hour of play is open.")
+    minutes = int(minutes)
+    if minutes <= 0:
+        raise PlayError("Add at least one minute.")
+    try:
+        reserve.use(day, minutes)
+    except ValueError as e:
+        raise PlayError(str(e)) from None
+    db.connect().execute("UPDATE play_rounds SET extra = extra + ?, asked = 1 WHERE day = ? AND round = ?",
+                         (minutes * 60, day, st["round"]))
+    db.log("play", f"{day}: +{minutes} min from the reserve for hour {st['round'] + 1}")
+    return roster.lock_state(day)["play"]
+
+
+def skip_reserve():
+    """The offer when an hour opens was answered "not now"."""
+    day = roster.today()
+    st = roster.lock_state(day).get("play") or {}
+    if st.get("phase") == "play":
+        db.connect().execute("UPDATE play_rounds SET asked = 1 WHERE day = ? AND round = ?", (day, st["round"]))
+    return st
+
+
+def set_bank(on):
+    """Bank the round that's waiting (once a day): doing it adds BANK_MINUTES to the reserve instead of opening Steam,
+    and a fresh round is drawn to open Steam. Can be switched back before the round is finished."""
+    day = roster.today()
+    st = roster.lock_state(day).get("play") or {}
+    if st.get("phase") != "study" or not st.get("round"):
+        raise PlayError("A round can be banked while it's waiting to be done.")
+    banked = _banked_round(day)
+    conn = db.connect()
+    if on:
+        if banked is not None and banked != st["round"]:
+            raise PlayError("You've already banked a round today (once a day).")
+        conn.execute("INSERT OR REPLACE INTO play_bank (day, round) VALUES (?, ?)", (day, st["round"]))
+    else:
+        if banked == st["round"]:
+            conn.execute("DELETE FROM play_bank WHERE day = ?", (day,))
+    return roster.lock_state(day)["play"]
 
 
 # ---------------------------------------------------------------- editing the current round

@@ -2,6 +2,24 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.15.0] - 2026-12-02
+
+### Added
+- **A reserve of play time** (up to 6 hours), earned by doing more than the day asks, whether or not play-time mode
+  is on:
+  - 90 Boekenwurm cards in a day (three sets of 30): +45 min, once a day.
+  - Extra Boekenwurm pages beyond what today's reading asks (every page on a day without a reading task): +5 min a
+    page, up to +30 a day.
+  - An Anki deck finished for today (reviewed in today, nothing due any more): +15 min, up to two decks a day.
+  - Bonus tasks done after the day's study: half their estimated time, up to +60 a day.
+  - Garmin activity: the fitness plan's "play time for activity" now goes into the reserve.
+- **Use it when an hour opens:** play-time mode offers the reserve (+15, +30, +60 or all) and the minutes make that
+  session longer; warnings count them. Reserve time you added but didn't play comes back the next day.
+- **Bank a round, once a day:** when a round is waiting, you can bank it: doing it adds 90 minutes to the reserve,
+  Steam stays closed, and a fresh round opens it. You can switch back until the round is done.
+- **A missed weekly activity goal empties the reserve**, on top of the lock.
+- The Today page shows the reserve, today's earnings per source and a history; the lock bar shows the balance.
+
 ## [4.14.0] - 2026-12-02
 
 ### Changed
