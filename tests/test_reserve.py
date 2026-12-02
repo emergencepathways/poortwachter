@@ -183,6 +183,19 @@ class PlayTests(ReserveBase):
         self.next_day()
         self.assertEqual(self.r.balance(), 60)
 
+    def test_on_a_weekend_the_2_hours_are_played_first(self):
+        self.assertEqual(self.r.settle(7200 + 1800, 3600, 7200), (28.5, 1.5))  # added 60, played 30 of it
+        self.assertEqual(self.r.settle(5400, 3600, 7200), (60.0, 0.0))         # 90 of the 2 hours: all 60 back
+        self.r.refund_unplayed(self.roster.today())
+        self.set_now(dt.datetime(2026, 11, 28, 10, 0))  # a Saturday
+        sat = self.roster.today()
+        self.db.connect().execute("INSERT INTO play_rounds (day, round, granted_at, used, extra) VALUES (?, 0, 0, ?, ?)",
+                                  (sat, 7200 + 1800, 3600))
+        before = self.r.balance()
+        self.set_now(dt.datetime(2026, 11, 29, 10, 0))
+        self.r.refund_unplayed(self.roster.today())
+        self.assertEqual(self.r.balance(), before + 28.5)
+
     def test_the_ratio_holds_for_other_numbers(self):
         self.assertEqual(self.r.settle(3600 + 600, 2400), (28.5, 1.5))   # added 40, played 10 of it
         self.assertEqual(self.r.settle(3600 + 1200, 7200), (95.0, 5.0))  # added 120, played 20 of it

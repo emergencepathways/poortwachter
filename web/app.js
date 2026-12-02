@@ -115,12 +115,12 @@ function renderLock() {
   } else if (P.phase === 'play') {
     const m = Math.ceil(P.seconds_left / 60);
     icon = P.urgent ? '⏰' : '🎮'; title = `Speeltijd: ${m} min left${P.hour > 1 ? ` (hour ${P.hour})` : ''}`;
-    sub = `Play-time mode: counted while Steam is open${P.extra ? `, including ${Math.round(P.extra / 60)} min from your reserve` : ''}. Warnings at 30, 15, 5 and 1 minutes; then Steam closes and 90 minutes of study earn the next hour.`;
-    pct = Math.min(100, Math.round((P.seconds_left / (3600 + (P.extra || 0))) * 100));
+    sub = `Play-time mode: counted while Steam is open${P.extra ? `, including ${Math.round(P.extra / 60)} min from your reserve` : ''}. Warnings at 30, 15, 5 and 1 minutes; then Steam closes and 90 minutes of study earn the next hour.${P.earned > 3600 ? ' Weekend: the first play time today is 2 hours.' : ''}`;
+    pct = Math.min(100, Math.round((P.seconds_left / ((P.earned || 3600) + (P.extra || 0))) * 100));
     if (P.urgent) extra = 'urgent';
   } else if (P.phase === 'study' && P.round) {
     icon = '🔒'; title = `Steam is locked: round ${P.round}, ${P.total - P.done} task${P.total - P.done === 1 ? '' : 's'} to go`;
-    sub = `${P.done} of ${P.total} done · about ${fmtMin(P.minutes_left)} left · finishing the round earns 1 hour of play · today only`;
+    sub = `${P.done} of ${P.total} done · about ${fmtMin(P.minutes_left)} left · finishing the round earns ${playLen(P.earns)} of play · today only`;
     pct = P.total ? Math.round((P.done / P.total) * 100) : 0;
   } else if (free) {
     [icon, title, sub] = free;
@@ -137,7 +137,7 @@ function renderLock() {
     pct = Math.round((L.exercise.done / L.exercise.total) * 100);
   } else {
     icon = '🔒'; title = `Steam is locked: ${L.total - L.done} task${L.total - L.done === 1 ? '' : 's'} to go`;
-    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left${L.exercise && L.exercise.total ? ` · exercise ${L.exercise.done}/${L.exercise.total} (its own lock)` : ''} · resets at ${reset}${P.phase === 'study' ? ' · then 1 hour of play (play-time mode)' : ''}`;
+    sub = `${L.done} of ${L.total} done · about ${fmtMin(L.minutes_left)} left${L.exercise && L.exercise.total ? ` · exercise ${L.exercise.done}/${L.exercise.total} (its own lock)` : ''} · resets at ${reset}${P.phase === 'study' ? ` · then ${playLen(P.earns)} of play (play-time mode)` : ''}`;
   }
   $('#lockbar').innerHTML = `
     <div class="lockcard ${L.unlocked ? 'unlocked' : 'locked'} ${extra}">
@@ -295,8 +295,8 @@ async function viewToday() {
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
     ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
-    ${P.phase === 'play' && !P.asked && P.reserve >= P.extend_cost ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your hour is open. Add time from your reserve?</h2>
-      <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. ${P.extend_cost > 1 ? '<b>Play has started, so adding now costs double</b> (+15 min costs 30).' : 'Added now, it costs minute for minute; once you start playing, adding costs double.'} You play the hour itself first. Added time you don't play comes back at 02:00: all of it if you played less than the hour, otherwise minus 5 %.</p>
+    ${P.phase === 'play' && !P.asked && P.reserve >= P.extend_cost ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your ${P.earned > 3600 ? playLen(P.earned) + ' are' : 'hour is'} open. Add time from your reserve?</h2>
+      <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. ${P.extend_cost > 1 ? '<b>Play has started, so adding now costs double</b> (+15 min costs 30).' : 'Added now, it costs minute for minute; once you start playing, adding costs double.'} You play the ${P.earned > 3600 ? playLen(P.earned) : 'hour'} itself first. Added time you don't play comes back at 02:00: all of it if you played less than that, otherwise minus 5 %.</p>
       <div class="row">${[15, 30, 60].filter((m) => m * P.extend_cost <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min${P.extend_cost > 1 ? ` (costs ${m * P.extend_cost})` : ''}</button>`).join('')}${Math.floor(P.reserve / P.extend_cost) >= 1 ? `<button data-extend="${Math.floor(P.reserve / P.extend_cost)}">All (+${fmtMin(Math.floor(P.reserve / P.extend_cost))})</button>` : ''}<button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
     ${reserveCard(P)}
     ${S.state.fitness_setup && !S.state.fitness_setup.set_up && !S.state.fitness_setup.dismissed ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">🏃 Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><div class="row"><button id="fit-go">Set it up</button><button class="ghost small" id="fit-later">Not now</button></div></div></div>` : ''}
@@ -455,6 +455,8 @@ function prefCard(p, i, n) {
   </fieldset>`;
 }
 
+function playLen(sec) { return (sec || 3600) >= 7200 ? `${Math.round((sec || 3600) / 3600)} hours` : '1 hour'; }
+
 // -- the reserve of play time (earned by doing more than asked; offered when an hour opens)
 function reserveCard(P) {
   const on = S.state.playtime_on || P.phase || S.state.reserve;
@@ -487,7 +489,7 @@ async function wireReserve() {
       ${row('Garmin activity', t.activity, '–', 'set in Beweging → fitness plan')}
       <tr><td>Banked round</td><td>${t.banked ? '<b>+90</b>' : '–'} / 90 min</td><td class="muted">once a day, in play-time mode</td></tr>
     </tbody></table>
-    <p class="hint">Up to 6 hours. When an hour opens you can add reserve time minute for minute; once you've started playing, adding costs double. You play the hour itself first; added time you don't play comes back at 02:00, all of it if you played less than the hour, otherwise minus 5 %. A missed weekly activity goal empties the reserve.</p>
+    <p class="hint">Up to 6 hours. When an hour opens you can add reserve time minute for minute; once you've started playing, adding costs double. You play the earned time itself first (1 hour; 2 for the first on a Saturday or Sunday); added time you don't play comes back at 02:00, all of it if you played less than that, otherwise minus 5 %. A missed weekly activity goal empties the reserve.</p>
     ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${esc(l.label)}${['anki_deck', 'use', 'refund'].includes(l.kind) && l.note ? ` <span class="muted">${esc(l.note.replace(/^\d{4}-\d\d-\d\d#\d+ · /, ''))}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
 }
 
@@ -1861,7 +1863,7 @@ async function viewSettings() {
         </div>
         <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
-          <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play, counted while Steam is open. You get warnings at 30, 15, 5 and 1 minutes left, heard as well as shown, so they reach you inside a fullscreen game; then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
+          <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play (<b>2 hours</b> on Saturdays and Sundays), counted while Steam is open. You get warnings at 30, 15, 5 and 1 minutes left, heard as well as shown, so they reach you inside a fullscreen game; then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
           <label class="inline"><input type="checkbox" id="pt-on" ${(s.playtime || {}).tomorrow ? 'checked' : ''}> Use play-time mode</label>
           <p class="hint">Today: <b>${(s.playtime || {}).today ? 'on' : 'off'}</b> · from tomorrow: <b>${(s.playtime || {}).tomorrow ? 'on' : 'off'}</b>. A change starts at the next 02:00 reset, so it never changes today.</p>
           <div class="row"><button id="pt-save">Save</button></div>

@@ -43,7 +43,7 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   Oefenen.nl (no API) = a timer task; setting `oefenen_nl_screenshot` off / optional (default) / required asks
   for a screenshot of the results, from the next day on.
   Play-time mode (play.py, experimental, setting `playtime`, from the next day): the day's roster (or a planned free
-  day) earns 1 hour, counted while Steam is open; warnings at 30/15/5/1 min, heard as well as shown (alerts.py: own loud
+  day) earns 1 hour (2 hours on Saturday and Sunday; later rounds 1 hour as on weekdays), counted while Steam is open; warnings at 30/15/5/1 min, heard as well as shown (alerts.py: own loud
   tones + espeak-ng voice, nl default, via paplay/pw-play/aplay; notifications hide behind fullscreen games); at 0 Steam is closed at once and a fresh round of ≥ 90 min (tasks.round ≥ 1, counts 0, today only, no
   Anki / BW cards / BW diary, editable while it keeps 90 min) earns the next hour. BW reading in a round (max one)
   counts only reading on top of a baseline taken when the round appears (progress.since).
@@ -51,8 +51,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   today's reading tasks +5/page max 30/day; Anki top-level deck finished today (reviewed, nothing due; new cards
   don't count) +15, 2/day; bonus tasks done after the study half their time max 60/day; Garmin activity rewards.
   Offered when an hour opens (play.extend adds play_rounds.extra): 1:1 until the hour's first minute is played,
-  then 2× (EXTEND_COST); not after the hour ended. At the reset (reserve.settle) the hour is played first; unplayed
-  added time comes back in full if less than the hour was played, else minus 5 % (UNUSED_FEE); tenths of minutes kept. Bank a
+  then 2× (EXTEND_COST); not after the hour ended. At the reset (reserve.settle) the earned time is played first; unplayed
+  added time comes back in full if less than it was played, else minus 5 % (UNUSED_FEE); tenths of minutes kept. Bank a
   waiting round once a day (play_bank): done = +90 to the reserve, Steam stays shut, next round drawn. A missed
   fitness week empties it.
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.

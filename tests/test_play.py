@@ -73,7 +73,7 @@ class RoundTests(PlayBase):
     def test_the_roster_earns_the_first_hour(self):
         st = self.lock()
         self.assertFalse(st["unlocked"])
-        self.assertEqual(st["play"], {"phase": "study", "round": 0})
+        self.assertEqual(st["play"], {"phase": "study", "round": 0, "earns": 3600})
         self.finish_roster()
         st = self.lock()
         self.assertTrue(st["unlocked"])
@@ -101,6 +101,43 @@ class RoundTests(PlayBase):
         self.assertEqual((st["play"]["hour"], st["play"]["seconds_left"]), (2, 3600))
         self.use_hour(1)
         self.assertEqual(self.lock()["play"]["round"], 2, "and so on")
+
+    def go_to_saturday(self):
+        self.set_now(dt.datetime(2026, 11, 28, 10, 0))  # a Saturday
+        self.today = self.roster.today()
+        self.db.set_setting("playtime", {"on": True, "was": True, "from": self.today})
+
+    def test_weekend_first_play_time_is_2_hours_then_hours_as_on_weekdays(self):
+        self.go_to_saturday()
+        self.assertEqual(self.lock()["play"]["earns"], 7200)
+        self.finish_roster()
+        st = self.lock()
+        self.assertEqual((st["play"]["hour"], st["play"]["seconds_left"], st["play"]["earned"]), (1, 7200, 7200))
+        res = self.use_hour(seconds=3600)
+        self.assertFalse(res["ended"], "one hour in, the second hour is still open")
+        self.assertEqual(res["all_alerts"], [], "no warnings in the first hour of two")
+        res = self.use_hour(seconds=3600)
+        self.assertTrue(res["ended"])
+        self.assertEqual(res["all_alerts"], [30, 15, 5, 1])
+        st = self.lock()
+        self.assertEqual((st["play"]["phase"], st["play"]["round"], st["play"]["earns"]), ("study", 1, 3600))
+        self.assertGreaterEqual(sum(t["est_min"] for t in self.play.round_tasks(self.today, 1)), 90)
+        self.finish_round(1)
+        self.assertEqual(self.lock()["play"]["seconds_left"], 3600, "the next rounds earn 1 hour, as on weekdays")
+
+    def test_sunday_counts_from_02_00_and_saturday_night_is_still_saturday(self):
+        self.set_now(dt.datetime(2026, 11, 29, 1, 30))  # Sunday 01:30 is still Saturday's day
+        self.assertEqual(self.play.earned_seconds(self.roster.today(), 0), 7200)
+        self.set_now(dt.datetime(2026, 11, 30, 1, 30))  # Monday 01:30 is still Sunday's day
+        self.assertEqual(self.play.earned_seconds(self.roster.today(), 0), 7200)
+        self.set_now(dt.datetime(2026, 11, 30, 2, 0))   # Monday from 02:00
+        self.assertEqual(self.play.earned_seconds(self.roster.today(), 0), 3600)
+        self.assertEqual(self.play.earned_seconds("2026-11-28", 1), 3600)
+
+    def test_a_weekend_free_day_gives_2_hours_first(self):
+        self.go_to_saturday()
+        self.db.connect().execute("INSERT INTO free_days (day, source, ts) VALUES (?, 'planned', 0)", (self.today,))
+        self.assertEqual(self.lock()["play"]["seconds_left"], 7200)
 
     def test_warnings_at_30_15_5_and_1_minutes(self):
         self.finish_roster()

@@ -185,7 +185,8 @@ def use(day, minutes, note=""):
 
 
 def settle(used_s, extra_s, hour_s=3600):
-    """What comes back from added time at the reset: (minutes back, fee minutes). The hour is played first."""
+    """What comes back from added time at the reset: (minutes back, fee minutes). The earned time (`hour_s`: 1 hour,
+    2 for the first on a weekend day) is played first."""
     if extra_s <= 0:
         return 0.0, 0.0
     played_extra = max(0.0, used_s - hour_s)
@@ -206,7 +207,7 @@ def refund_unplayed(today):
         if db.connect().execute("SELECT 1 FROM reserve_ledger WHERE day = ? AND kind = 'refund' AND note LIKE ?",
                                 (r["day"], note + "%")).fetchone():
             continue
-        back, fee = settle(r["used"], r["extra"], play.PLAY_SECONDS)
+        back, fee = settle(r["used"], r["extra"], play.earned_seconds(r["day"], r["round"]))
         full = f"{note} · {back + fee:g} min unplayed" + (f", {fee:g} min fee (5 %)" if fee else ", all back")
         if back > 0:
             _add(r["day"], "refund", back, full)

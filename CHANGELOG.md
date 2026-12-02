@@ -2,6 +2,15 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.18.0] - 2026-12-02
+
+### Changed
+- Play-time mode: on Saturdays and Sundays (the day as it runs from 02:00) finishing the day's roster earns 2 hours of
+  play instead of 1. Every later round is the same as on weekdays: 90 minutes of study for 1 hour. A planned free day
+  on a weekend also starts with 2 hours. Warnings come at 30, 15, 5 and 1 minutes before the end of the 2 hours.
+- Reserve time added to the weekend's first play time is settled after those 2 hours: all of it back if you played
+  less than the 2 hours, otherwise the unplayed part minus 5 %.
+
 ## [4.17.0] - 2026-12-02
 
 ### Changed

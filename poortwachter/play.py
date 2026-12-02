@@ -1,6 +1,8 @@
 """Play-time mode (experimental; "hardcore"): study earns Steam by the hour instead of for the whole day.
 
-- The day's roster earns the first hour (on a planned free day or the install day that first hour is free).
+- The day's roster earns the first hour (on a planned free day or the install day that first hour is free). On a
+  Saturday or Sunday (the day as it runs from 02:00) the first play time is 2 hours instead; every later round
+  earns 1 hour, as on weekdays.
 - The hour is counted while Steam is open (the watchdog adds the time it sees Steam running; gaps such as a
   suspended computer count at most MAX_GAP seconds).
 - Warnings at 30, 15 and 5 minutes left; the 5-minute one is the urgent one. When the hour is used up, Steam is
@@ -27,6 +29,7 @@ from . import db, roster
 
 STUDY_MIN = 90
 PLAY_SECONDS = 3600
+WEEKEND_FIRST_SECONDS = 7200  # Saturday and Sunday: the first play time of the day is 2 hours, then hours as usual
 ALERTS = (30, 15, 5, 1)     # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
 DAY_TOTAL_KINDS = {"anki", "bw_cards", "bw_diary"}
@@ -62,7 +65,7 @@ def set_mode(enabled):
 
 def view():
     return {"today": on(roster.today()), "tomorrow": on(roster.tomorrow()),
-            "study_min": STUDY_MIN, "play_min": PLAY_SECONDS // 60}
+            "study_min": STUDY_MIN, "play_min": PLAY_SECONDS // 60, "weekend_first_min": WEEKEND_FIRST_SECONDS // 60}
 
 
 # ---------------------------------------------------------------- rounds
@@ -162,7 +165,7 @@ def state(day, base_reason):
     cur = rows[-1] if rows else None
     if cur is None:
         if not _study_done(day, 0, base_reason):
-            return {"phase": "study", "round": 0}
+            return {"phase": "study", "round": 0, "earns": earned_seconds(day, 0)}
         _grant(day, 0)
         cur = _rows(day)[-1]
     if cur["used"] < _length(cur):
@@ -185,7 +188,8 @@ def state(day, base_reason):
     return {"phase": "study", "round": nxt, "done": sum(t["status"] == "done" for t in tasks), "total": len(tasks),
             "minutes_left": _round_minutes([t for t in tasks if t["status"] != "done"]),
             "minutes": _round_minutes(tasks), "hours_played": len(rows),
-            "banking": banked == nxt, "can_bank": banked is None, "bank_minutes": BANK_MINUTES}
+            "banking": banked == nxt, "can_bank": banked is None, "bank_minutes": BANK_MINUTES,
+            "earns": earned_seconds(day, nxt)}
 
 
 BANK_MINUTES = 90
@@ -196,15 +200,24 @@ def _banked_round(day):
     return r["round"] if r else None
 
 
+def earned_seconds(day, rnd):
+    """The play time a round earns: 2 hours for the first one on a Saturday or Sunday, otherwise 1 hour."""
+    import datetime as dt
+    if rnd == 0 and dt.date.fromisoformat(day).weekday() >= 5:
+        return WEEKEND_FIRST_SECONDS
+    return PLAY_SECONDS
+
+
 def _length(row):
-    return PLAY_SECONDS + (row["extra"] or 0)
+    return earned_seconds(row["day"], row["round"]) + (row["extra"] or 0)
 
 
 def _play_view(row):
     from . import reserve
     left = max(0, _length(row) - row["used"])
     return {"phase": "play", "round": row["round"], "seconds_left": int(left), "used": int(row["used"]),
-            "hour": row["round"] + 1, "urgent": left <= 5 * 60, "extra": int(row["extra"] or 0),
+            "hour": row["round"] + 1, "earned": earned_seconds(row["day"], row["round"]),
+            "urgent": left <= 5 * 60, "extra": int(row["extra"] or 0),
             "asked": bool(row["asked"]), "reserve": reserve.balance(),
             "extend_cost": 1 if row["used"] < 60 else reserve.EXTEND_COST}
 
