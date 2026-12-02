@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 
-from . import config, db, fitness, play, roster
+from . import alerts, config, db, fitness, play, roster
 
 # Process names (as in /proc/PID/comm, max 15 chars). Steam's helpers with
 # generic names (reaper, pv-bwrap) are caught by their command line instead,
@@ -130,35 +130,38 @@ def notify(user, state, open_app=True):
         open_window(user)
 
 
-# Sounds from the freedesktop theme (Linux Mint has it); canberra first, then PulseAudio/PipeWire's paplay.
-def _sound(user, name, times=1):
-    one = (f"canberra-gtk-play -i {name} 2>/dev/null || "
-           f"paplay /usr/share/sounds/freedesktop/stereo/{name}.oga 2>/dev/null")
-    run_as_user(user, ["sh", "-c", f"for i in $(seq {int(times)}); do {one}; done"])
-
-
 def play_alert(user, minutes):
-    """Warnings before the hour of play ends: 30 and 15 minutes are a notice, 5 minutes is urgent (critical
-    notification that stays on screen, an alarm sound three times, and the Poortwachter window comes up)."""
-    if minutes <= 5:
-        run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", "-i", "dialog-warning",
-                           f"⚠ {minutes} minutes of play left!",
-                           "Save your game NOW. Steam closes automatically in 5 minutes."])
-        _sound(user, "alarm-clock-elapsed", 3)
-        open_window(user)
-    else:
-        run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "normal", "-i", "dialog-information",
-                           f"{minutes} minutes of play left",
-                           "Find a good moment to save. Steam closes when the hour is up."])
-        _sound(user, "bell" if minutes <= 15 else "message", 1)
+    """Warnings before the hour of play ends (30, 15, 5 and 1 minutes left). Each is heard as well as shown, because
+    notifications don't show over a fullscreen game: a loud tone and a spoken sentence (alerts.py). 5 and 1 minutes
+    are urgent: a critical notification and an alarm."""
+    title, body = alerts.text(minutes)
+    urgent = minutes <= 5
+    run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical" if urgent else "normal",
+                       "-i", "dialog-warning" if urgent else "dialog-information", title, body])
+    alerts.sound(run_as_user, user, minutes)
 
 
 def play_over(user):
-    run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", "-i", "dialog-warning",
-                       "Speeltijd voorbij: Steam is closed",
-                       "A new round of 90 minutes of study earns the next hour."])
-    _sound(user, "complete", 1)
+    title, body = alerts.text(0)
+    run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", "-i", "dialog-warning", title, body])
+    alerts.sound(run_as_user, user, 0)
     open_window(user)
+
+
+def fullscreen_notifications(user, on=None):
+    """Cinnamon's "show notifications over fullscreen windows" (org.cinnamon.desktop.notifications
+    fullscreen-notifications). Read it, or set it when on is given. None when it can't be read (not Cinnamon)."""
+    env = _user_env(user)
+    key = ["org.cinnamon.desktop.notifications", "fullscreen-notifications"]
+    try:
+        if on is not None:
+            subprocess.run(["runuser", "-u", user, "--", "gsettings", "set", *key, "true" if on else "false"],
+                           env=env, timeout=10, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        out = subprocess.run(["runuser", "-u", user, "--", "gsettings", "get", *key], env=env, timeout=10,
+                             capture_output=True, text=True, check=True).stdout.strip()
+        return out == "true"
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 class Watchdog(threading.Thread):

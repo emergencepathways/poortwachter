@@ -30,6 +30,9 @@ echo "==> Installing Poortwachter $VERSION for user: $USER_NAME"
 echo "==> Packages (python3, git, poppler-utils, qpdf, ffmpeg, libnotify-bin, the app window's WebKit)"
 apt-get update -qq || true
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 git poppler-utils qpdf ffmpeg libnotify-bin python3-gi >/dev/null
+# Play-time warnings you can hear over a fullscreen game: a speaking voice and a sound player (not fatal if missing).
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq espeak-ng pulseaudio-utils >/dev/null 2>&1 \
+  || echo "Note: espeak-ng / pulseaudio-utils didn't install; play-time warnings will be tones only (or silent)."
 # The app window: WebKitGTK 4.1 (Mint 21.2+/22), or 4.0 on older systems. Without it the menu opens the browser.
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gir1.2-webkit2-4.1 >/dev/null 2>&1 \
   || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gir1.2-webkit2-4.0 >/dev/null 2>&1 \

@@ -399,7 +399,7 @@ class RewardTests(FitBase):
             alerts += r["alerts"]
             ended = ended or r["ended"]
         self.assertTrue(ended)
-        self.assertEqual(alerts, [30, 15, 5])
+        self.assertEqual(alerts, [30, 15, 5, 1])
         self.assertFalse(self.roster.lock_state(self.today)["unlocked"])
 
     def test_changes_start_tomorrow(self):

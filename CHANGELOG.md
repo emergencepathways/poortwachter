@@ -2,6 +2,21 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.14.0] - 2026-12-02
+
+### Changed
+- **Play-time warnings you hear inside a fullscreen game.** Notifications hide behind fullscreen games, so the end of
+  an hour came as a surprise. Every warning now also plays a loud tone made by Poortwachter itself and says it out
+  loud ("Let op! Nog vijf minuten. Sla je spel nu op."), through your own sound server so it mixes over the game.
+  Spoken in Dutch by default, or English, or tones only; volume up to 150%.
+- **A 1-minute warning** before Steam closes (now 30, 15, 5 and 1 minutes), and a spoken "Speeltijd voorbij" when it
+  does.
+
+### Added
+- Settings → Play-time mode: test buttons for each warning (try them with a game open), the voice and the volume,
+  and a button that turns on Cinnamon's "show notifications over fullscreen windows".
+- The installer adds `espeak-ng` (the voice) and `pulseaudio-utils` (the player); without them the tones still play.
+
 ## [4.13.0] - 2026-11-30
 
 ### Added

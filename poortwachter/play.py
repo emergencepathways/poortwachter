@@ -26,7 +26,7 @@ from . import db, roster
 
 STUDY_MIN = 90
 PLAY_SECONDS = 3600
-ALERTS = (30, 15, 5)        # minutes left
+ALERTS = (30, 15, 5, 1)     # minutes left
 MAX_GAP = 10                # seconds counted for one watchdog gap at most
 DAY_TOTAL_KINDS = {"anki", "bw_cards", "bw_diary"}
 NOT_STUDY = {"garmin"}  # exercise is its own lock: it never stands in for study time in a round

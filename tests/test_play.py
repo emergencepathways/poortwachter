@@ -102,11 +102,11 @@ class RoundTests(PlayBase):
         self.use_hour(1)
         self.assertEqual(self.lock()["play"]["round"], 2, "and so on")
 
-    def test_warnings_at_30_15_and_5_minutes(self):
+    def test_warnings_at_30_15_5_and_1_minutes(self):
         self.finish_roster()
         self.lock()
         res = self.use_hour()
-        self.assertEqual(res["all_alerts"], [30, 15, 5])
+        self.assertEqual(res["all_alerts"], [30, 15, 5, 1])
 
     def test_after_a_long_gap_only_the_most_urgent_warning(self):
         self.finish_roster()
@@ -305,7 +305,7 @@ class WatchdogTests(PlayBase):
             while not over:
                 wd.tick("me", 1000, conf)
                 clock[0] += 3
-            self.assertEqual(alerts, [30, 15, 5])
+            self.assertEqual(alerts, [30, 15, 5, 1])
             self.assertEqual(len(killed), 1, "closed straight away")
             self.assertFalse(self.lock()["unlocked"])
             wd.tick("me", 1000, conf)

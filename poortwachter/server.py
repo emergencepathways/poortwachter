@@ -16,7 +16,7 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import (__version__, actions, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
+from . import (__version__, actions, alerts, config, db, events, fitness, grammar, ical, oefenen, play, pto, roster,
                speech, weather,
                textbook,
                verify_anki, verify_boekenwurm)
@@ -32,7 +32,7 @@ SETTABLE = {"schedule", "claude_api_key", "claude_model", "anki_collection", "bw
             "ical_feeds", "ical_rules", "textbook_minutes", "textbook_hardcore", "ramp", "whisper",
             "writing_every_other_day", "offline_days", "oefenen_nl_screenshot", "playtime",
             "garmin_api_key", "fitness_goal", "fitness_rewards", "weather",
-            "fitness_setup_dismissed", "theme"}
+            "fitness_setup_dismissed", "theme", "alerts"}
 PLAN_KEYS = {"schedule", "min_fill_minutes", "category_caps", "event_minimum_activity", "active_textbook",
              "textbook_minutes", "ramp", "writing_every_other_day"}
 
@@ -136,6 +136,7 @@ def settings_view():
         "oefenen_nl_screenshot": db.get_setting("oefenen_nl_screenshot"),
         "playtime": play.view(),
         "theme": theme(),
+        "alerts": alerts.setting(),
         "garmin_key_set": fitness.key_set(),
         "garmin_last_sync": db.get_setting("garmin_last_sync") or {},
         "fitness_goal": fitness.goal_view(),
@@ -179,6 +180,42 @@ def api_state(h, m):
         "categories": CATEGORIES,
         "kinds": KINDS,
     }
+
+
+def _desktop_user():
+    user = config.read_conf().get("user")
+    if not user:
+        raise HTTPError(400, "No desktop user is set in /etc/poortwachter.conf, so there's no one to alert.")
+    return user
+
+
+@route("POST", r"/api/alerts/test")
+def api_alerts_test(h, m):
+    """Play one play-time warning now, to check it's heard over a game."""
+    from . import watchdog
+    minutes = int(h.json().get("minutes", 5))
+    if minutes not in alerts.WARNINGS:
+        raise HTTPError(400, "Unknown warning.")
+    user = _desktop_user()
+    if minutes:
+        watchdog.play_alert(user, minutes)
+    else:
+        title, body = alerts.text(0)
+        watchdog.run_as_user(user, ["notify-send", "-a", "Poortwachter", "-u", "critical", title, body])
+        alerts.sound(watchdog.run_as_user, user, 0)
+    return {"ok": True}
+
+
+@route("GET", r"/api/alerts/fullscreen")
+def api_alerts_fullscreen(h, m):
+    from . import watchdog
+    return {"on": watchdog.fullscreen_notifications(_desktop_user())}
+
+
+@route("POST", r"/api/alerts/fullscreen")
+def api_alerts_fullscreen_set(h, m):
+    from . import watchdog
+    return {"on": watchdog.fullscreen_notifications(_desktop_user(), on=bool(h.json().get("on", True)))}
 
 
 @route("GET", r"/api/theme")
@@ -713,6 +750,8 @@ def api_settings_save(h, m):
         if key == "fitness_goal":  # from next Monday
             fitness.set_goal(value or {})
             continue
+        if key == "alerts":
+            value = alerts.clean(value)
         if key == "theme":
             value = value if value in THEMES else "dark"
         if key == "fitness_setup_dismissed":

@@ -1752,10 +1752,19 @@ async function viewSettings() {
         </div>
         <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
-          <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play, counted while Steam is open. You get warnings at 30, 15 and 5 minutes left (the last one is urgent); then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
+          <p class="muted">Stricter than unlocking Steam for the whole day: finishing today's plan earns <b>1 hour</b> of play, counted while Steam is open. You get warnings at 30, 15, 5 and 1 minutes left, heard as well as shown, so they reach you inside a fullscreen game; then Steam closes straight away and a fresh round of <b>90 minutes</b> of study earns the next hour. Rounds are for today only: you can change them on the day, they don't carry over. A free day gives the first hour without study. The emergency key still opens the whole day.</p>
           <label class="inline"><input type="checkbox" id="pt-on" ${(s.playtime || {}).tomorrow ? 'checked' : ''}> Use play-time mode</label>
           <p class="hint">Today: <b>${(s.playtime || {}).today ? 'on' : 'off'}</b> · from tomorrow: <b>${(s.playtime || {}).tomorrow ? 'on' : 'off'}</b>. A change starts at the next 02:00 reset, so it never changes today.</p>
           <div class="row"><button id="pt-save">Save</button></div>
+          <hr>
+          <h3>Warnings you can hear in a game</h3>
+          <p class="muted">Notifications hide behind fullscreen games, so each warning also plays a loud tone and says it out loud. Test them with a game open.</p>
+          <label for="al-voice">Spoken warning</label>
+          <select id="al-voice">${[['nl', 'Nederlands ("Nog vijf minuten. Sla je spel nu op.")'], ['en', 'English ("Five minutes left. Save your game now.")'], ['off', 'Off: tones only']].map(([v, l]) => `<option value="${v}" ${s.alerts.voice === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <label for="al-vol">Volume: <span id="al-vol-n">${s.alerts.volume}</span>%</label>
+          <input type="range" id="al-vol" min="10" max="150" step="10" value="${s.alerts.volume}" style="width:100%">
+          <div class="row" style="margin-top:8px">${[[30, '30 min'], [15, '15 min'], [5, '5 min (urgent)'], [1, '1 min'], [0, 'Time\'s up']].map(([m, l]) => `<button class="ghost small" data-al-test="${m}">▶ ${l}</button>`).join('')}</div>
+          <p class="hint" id="al-fs">Checking whether notifications show over fullscreen games…</p>
         </div>
         <div class="card">
           <h2>Claude (textbook grading)</h2>
@@ -1866,6 +1875,18 @@ async function viewSettings() {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();
   }, e.target);
+  const saveAlerts = () => post('/api/settings', { alerts: { voice: $('#al-voice').value, volume: +$('#al-vol').value } });
+  $('#al-voice').onchange = (e) => guard(async () => { await saveAlerts(); toast('Saved.'); });
+  $('#al-vol').oninput = () => { $('#al-vol-n').textContent = $('#al-vol').value; };
+  $('#al-vol').onchange = () => guard(saveAlerts);
+  $$('[data-al-test]').forEach((b) => { b.onclick = (e) => guard(async () => { await saveAlerts(); await post('/api/alerts/test', { minutes: +b.dataset.alTest }); toast('Playing… (in your desktop session)'); }, e.target); });
+  const drawFs = (on) => {
+    $('#al-fs').innerHTML = on === null || on === undefined ? 'Notifications over fullscreen games: this desktop doesn\'t say (not Cinnamon?). The sounds still work.'
+      : on ? '✓ Notifications also show over fullscreen games (Cinnamon setting).'
+        : 'Notifications are hidden behind fullscreen games. <button class="ghost small" id="al-fs-on">Show them over fullscreen games</button>';
+    if ($('#al-fs-on')) $('#al-fs-on').onclick = (e) => guard(async () => { const r = await post('/api/alerts/fullscreen', { on: true }); drawFs(r.on); }, e.target);
+  };
+  api('/api/alerts/fullscreen').then((r) => drawFs(r.on)).catch(() => drawFs(null));
   $('#pt-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { playtime: { on: $('#pt-on').checked } });
     toast('Saved. It starts at the next 02:00 reset.'); viewSettings();
