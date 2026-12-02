@@ -11,8 +11,15 @@ Earning (each once a day unless said otherwise, whatever mode is on; the reserve
 - Garmin activity: today's activity minutes × the ratio set in the fitness plan, up to its daily cap.
 - A banked play round (play.py): +90 min, once a day.
 
-Using: when an hour of play opens, the app offers the reserve; minutes added extend that hour. Minutes added but
-not played by the end of the day come back.
+Using: when an hour of play opens, the app offers the reserve; minutes added extend that hour, 1:1 until the first
+minute of the hour is played. Adding more once play has started costs double (EXTEND_COST): that's the price of not
+doing another round for a free hour. Nothing can be added after the hour has ended.
+
+Settling at the 02:00 reset (refund_unplayed): an hour is played from its own 60 minutes first, then from what was
+added. Unplayed time of the hour itself is simply gone. Added time that wasn't played comes back:
+- in full when less than the hour itself was played (the added time was never touched);
+- otherwise minus a 5 % fee (UNUSED_FEE): added 60, played 90 in all → 30 unplayed → 28.5 back.
+Only the play minutes come back, never the doubling paid for a late extension. The reserve keeps tenths of minutes.
 
 Losing: a missed weekly fitness goal empties the reserve (fitness._penalty).
 
@@ -29,6 +36,8 @@ PAGE_MIN, PAGES_MAX = 5, 30
 DECK_MIN, DECKS_MAX = 15, 2
 BONUS_SHARE, BONUS_MAX = 0.5, 60
 BANK_MIN = 90
+EXTEND_COST = 2      # reserve minutes per minute of play added after the hour has started
+UNUSED_FEE = 0.05    # taken from added time that's left over once play went past the hour itself
 
 LABELS = {
     "bw_cards": "90 Boekenwurm cards", "bw_pages": "Extra pages in Boekenwurm", "anki_deck": "Anki deck finished",
@@ -39,13 +48,13 @@ LABELS = {
 
 def balance():
     r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger").fetchone()
-    return max(0, int(r[0]))
+    return max(0.0, round(float(r[0]), 1))
 
 
 def _earned_today(day, kind):
     r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger WHERE day = ? AND kind = ?",
                              (day, kind)).fetchone()
-    return int(r[0])
+    return round(float(r[0]), 1)
 
 
 def _has(day, kind, note):
@@ -55,14 +64,16 @@ def _has(day, kind, note):
 
 def _add(day, kind, minutes, note=""):
     """Credit up to the cap (or debit when minutes < 0). Returns the minutes actually booked."""
-    minutes = int(minutes)
+    minutes = round(float(minutes), 1)
     if minutes > 0:
-        minutes = min(minutes, CAP - balance())
+        minutes = round(min(minutes, CAP - balance()), 1)
     if minutes == 0:
         return 0
+    if minutes == int(minutes):
+        minutes = int(minutes)  # whole minutes stay whole in the database
     db.connect().execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (?,?,?,?,?)",
                          (time.time(), day, kind, minutes, note))
-    db.log("reserve", f"{day}: {kind} {minutes:+d} min {note}".rstrip())
+    db.log("reserve", f"{day}: {kind} {minutes:+g} min {note}".rstrip())
     return minutes
 
 
@@ -164,13 +175,25 @@ def check(day=None):
 # ---------------------------------------------------------------- using
 
 
-def use(day, minutes):
-    minutes = int(minutes)
+def use(day, minutes, note=""):
+    minutes = round(float(minutes), 1)
     if minutes <= 0:
         return 0
     if minutes > balance():
-        raise ValueError(f"The reserve has {balance()} minutes.")
-    return -_add(day, "use", -minutes)
+        raise ValueError(f"That costs {minutes:g} minutes; the reserve has {balance():g}.")
+    return -_add(day, "use", -minutes, note)
+
+
+def settle(used_s, extra_s, hour_s=3600):
+    """What comes back from added time at the reset: (minutes back, fee minutes). The hour is played first."""
+    if extra_s <= 0:
+        return 0.0, 0.0
+    played_extra = max(0.0, used_s - hour_s)
+    unplayed = max(0.0, extra_s - played_extra) / 60
+    if played_extra <= 0:
+        return round(unplayed, 1), 0.0  # the added time was never touched: all of it back
+    fee = round(unplayed * UNUSED_FEE, 1)
+    return round(unplayed - fee, 1), fee
 
 
 def refund_unplayed(today):
@@ -180,14 +203,16 @@ def refund_unplayed(today):
     for r in conn.execute("SELECT day, round, used, extra FROM play_rounds WHERE day < ? AND extra > 0",
                           (today,)).fetchall():
         note = f"{r['day']}#{r['round']}"
-        if _has(r["day"], "refund", note):
+        if db.connect().execute("SELECT 1 FROM reserve_ledger WHERE day = ? AND kind = 'refund' AND note LIKE ?",
+                                (r["day"], note + "%")).fetchone():
             continue
-        unplayed = int(min(r["extra"], play.PLAY_SECONDS + r["extra"] - r["used"]) // 60)
-        if unplayed > 0:
-            _add(r["day"], "refund", unplayed, note)
+        back, fee = settle(r["used"], r["extra"], play.PLAY_SECONDS)
+        full = f"{note} · {back + fee:g} min unplayed" + (f", {fee:g} min fee (5 %)" if fee else ", all back")
+        if back > 0:
+            _add(r["day"], "refund", back, full)
         else:
             db.connect().execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (?,?,?,?,?)",
-                                 (time.time(), r["day"], "refund", 0, note))
+                                 (time.time(), r["day"], "refund", 0, full))
 
 
 def view(day=None):

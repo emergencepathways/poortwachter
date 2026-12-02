@@ -205,7 +205,8 @@ def _play_view(row):
     left = max(0, _length(row) - row["used"])
     return {"phase": "play", "round": row["round"], "seconds_left": int(left), "used": int(row["used"]),
             "hour": row["round"] + 1, "urgent": left <= 5 * 60, "extra": int(row["extra"] or 0),
-            "asked": bool(row["asked"]), "reserve": reserve.balance()}
+            "asked": bool(row["asked"]), "reserve": reserve.balance(),
+            "extend_cost": 1 if row["used"] < 60 else reserve.EXTEND_COST}
 
 
 def use(day, rnd, seconds):
@@ -242,14 +243,21 @@ def extend(minutes):
     minutes = int(minutes)
     if minutes <= 0:
         raise PlayError("Add at least one minute.")
+    cost = minutes * extend_cost(st)
     try:
-        reserve.use(day, minutes)
+        reserve.use(day, cost, f"+{minutes} min" + (" at double cost (hour already started)" if cost > minutes else ""))
     except ValueError as e:
         raise PlayError(str(e)) from None
     db.connect().execute("UPDATE play_rounds SET extra = extra + ?, asked = 1 WHERE day = ? AND round = ?",
                          (minutes * 60, day, st["round"]))
     db.log("play", f"{day}: +{minutes} min from the reserve for hour {st['round'] + 1}")
     return roster.lock_state(day)["play"]
+
+
+def extend_cost(st):
+    """1 reserve minute per minute of play until the hour's first minute is played; after that, double."""
+    from . import reserve
+    return 1 if st.get("used", 0) < 60 else reserve.EXTEND_COST
 
 
 def skip_reserve():

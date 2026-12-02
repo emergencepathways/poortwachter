@@ -2,6 +2,19 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.17.0] - 2026-12-02
+
+### Changed
+- **Settling reserve time at the 02:00 reset.** An hour is played from its own 60 minutes first, then from the time
+  added from the reserve. Unplayed time of the hour itself is gone with the day, as before. Added time you didn't
+  play comes back:
+  - all of it, when you played less than the hour itself (the added time was never touched);
+  - otherwise minus a 5 % fee: added 60 minutes, played 90 in all → 30 unplayed → 28.5 back.
+  The reserve keeps tenths of minutes, and the history shows what was unplayed and the fee.
+- **Adding reserve time after play has started costs double** (15 minutes of play cost 30): minute for minute only
+  until the hour's first minute is played. Nothing can be added once the hour has ended. Only the play minutes you
+  got come back at the reset, never the doubling.
+
 ## [4.16.0] - 2026-12-02
 
 ### Changed

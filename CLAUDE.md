@@ -50,7 +50,9 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   Reserve (reserve.py, ledger in reserve_ledger, cap 6 h, earned in any mode): 90 BW cards +45/day; BW pages beyond
   today's reading tasks +5/page max 30/day; Anki top-level deck finished today (reviewed, nothing due; new cards
   don't count) +15, 2/day; bonus tasks done after the study half their time max 60/day; Garmin activity rewards.
-  Offered when an hour opens (play.extend adds play_rounds.extra); unplayed added time refunded the next day. Bank a
+  Offered when an hour opens (play.extend adds play_rounds.extra): 1:1 until the hour's first minute is played,
+  then 2× (EXTEND_COST); not after the hour ended. At the reset (reserve.settle) the hour is played first; unplayed
+  added time comes back in full if less than the hour was played, else minus 5 % (UNUSED_FEE); tenths of minutes kept. Bank a
   waiting round once a day (play_bank): done = +90 to the reserve, Steam stays shut, next round drawn. A missed
   fitness week empties it.
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.

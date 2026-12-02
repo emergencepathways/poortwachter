@@ -295,9 +295,9 @@ async function viewToday() {
       <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
     ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
-    ${P.phase === 'play' && !P.asked && P.reserve > 0 ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your hour is open. Add time from your reserve?</h2>
-      <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. What you add makes this session longer; what you don't play today comes back tomorrow.</p>
-      <div class="row">${[15, 30, 60].filter((m) => m <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min</button>`).join('')}<button data-extend="${P.reserve}">All (${fmtMin(P.reserve)})</button><button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
+    ${P.phase === 'play' && !P.asked && P.reserve >= P.extend_cost ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your hour is open. Add time from your reserve?</h2>
+      <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. ${P.extend_cost > 1 ? '<b>Play has started, so adding now costs double</b> (+15 min costs 30).' : 'Added now, it costs minute for minute; once you start playing, adding costs double.'} You play the hour itself first. Added time you don't play comes back at 02:00: all of it if you played less than the hour, otherwise minus 5 %.</p>
+      <div class="row">${[15, 30, 60].filter((m) => m * P.extend_cost <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min${P.extend_cost > 1 ? ` (costs ${m * P.extend_cost})` : ''}</button>`).join('')}${Math.floor(P.reserve / P.extend_cost) >= 1 ? `<button data-extend="${Math.floor(P.reserve / P.extend_cost)}">All (+${fmtMin(Math.floor(P.reserve / P.extend_cost))})</button>` : ''}<button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
     ${reserveCard(P)}
     ${S.state.fitness_setup && !S.state.fitness_setup.set_up && !S.state.fitness_setup.dismissed ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">🏃 Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><div class="row"><button id="fit-go">Set it up</button><button class="ghost small" id="fit-later">Not now</button></div></div></div>` : ''}
     ${S.state.fitness ? activityCard(S.state.fitness) : ''}
@@ -459,14 +459,19 @@ function prefCard(p, i, n) {
 function reserveCard(P) {
   const on = S.state.playtime_on || P.phase || S.state.reserve;
   if (!on) return '';
-  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b> <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve ? ' · <a href="#" id="extend-more">add some to this hour</a>' : ''}</span></summary>
+  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b> <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve >= P.extend_cost ? ` · <a href="#" id="extend-more">add some to this hour${P.extend_cost > 1 ? ' (costs double now)' : ''}</a>` : ''}</span></summary>
     <div id="reserve-detail"><p class="hint">Loading…</p></div></details>`;
 }
 
 async function wireReserve() {
   $$('[data-extend]').forEach((b) => { b.onclick = (e) => guard(async () => { await post('/api/play/extend', { minutes: +b.dataset.extend }); toast(`+${b.dataset.extend} min added to this session.`); viewToday(); }, e.target); });
   if ($('#extend-no')) $('#extend-no').onclick = (e) => guard(async () => { await post('/api/play/skip_reserve'); viewToday(); }, e.target);
-  if ($('#extend-more')) $('#extend-more').onclick = (e) => guard(async () => { e.preventDefault(); const m = +prompt(`Add how many minutes? (you have ${S.state.reserve})`, '15'); if (m > 0) { await post('/api/play/extend', { minutes: m }); viewToday(); } });
+  if ($('#extend-more')) $('#extend-more').onclick = (e) => guard(async () => {
+    e.preventDefault();
+    const P = S.state.lock.play || {}; const k = P.extend_cost || 1;
+    const m = Math.floor(+prompt(k > 1 ? `Play has started, so each minute you add costs ${k} from the reserve (you have ${S.state.reserve}). Add how many minutes of play?` : `Add how many minutes? (you have ${S.state.reserve})`, '15'));
+    if (m > 0) { await post('/api/play/extend', { minutes: m }); toast(`+${m} min added${k > 1 ? ` (${m * k} from the reserve)` : ''}.`); viewToday(); }
+  });
   if ($('#bank-on')) $('#bank-on').onclick = (e) => guard(async () => { await post('/api/play/bank', { on: true }); toast('This round goes into your reserve.'); viewToday(); }, e.target);
   if ($('#bank-off')) $('#bank-off').onclick = (e) => guard(async () => { await post('/api/play/bank', { on: false }); viewToday(); }, e.target);
   const box = $('#reserve-detail');
@@ -482,8 +487,8 @@ async function wireReserve() {
       ${row('Garmin activity', t.activity, '–', 'set in Beweging → fitness plan')}
       <tr><td>Banked round</td><td>${t.banked ? '<b>+90</b>' : '–'} / 90 min</td><td class="muted">once a day, in play-time mode</td></tr>
     </tbody></table>
-    <p class="hint">Up to 6 hours. A missed weekly activity goal empties the reserve.</p>
-    ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${esc(l.label)}${l.kind === 'anki_deck' ? ` <span class="muted">${esc(l.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+    <p class="hint">Up to 6 hours. When an hour opens you can add reserve time minute for minute; once you've started playing, adding costs double. You play the hour itself first; added time you don't play comes back at 02:00, all of it if you played less than the hour, otherwise minus 5 %. A missed weekly activity goal empties the reserve.</p>
+    ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${esc(l.label)}${['anki_deck', 'use', 'refund'].includes(l.kind) && l.note ? ` <span class="muted">${esc(l.note.replace(/^\d{4}-\d\d-\d\d#\d+ · /, ''))}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
 }
 
 // -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)

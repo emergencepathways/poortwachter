@@ -152,6 +152,73 @@ class PlayTests(ReserveBase):
         self.r.refund_unplayed(self.roster.today())
         self.assertEqual(self.r.balance(), 90, "the 60 unplayed minutes, once")
 
+    def play_minutes(self, m):
+        for _ in range(int(m * 6)):
+            self.play.use(self.today, 0, 10)
+
+    def next_day(self):
+        self.set_now(self.now + dt.timedelta(days=1))
+        self.r.refund_unplayed(self.roster.today())
+        self.r.refund_unplayed(self.roster.today())  # settled once
+
+    def test_her_example_played_90_of_120_gives_28_5_back(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.play.extend(60)                       # 1 h + 1 h from the reserve: 30 left in it
+        self.play_minutes(90)                      # the hour, then 30 of the added hour
+        self.next_day()
+        self.assertEqual(self.r.balance(), 30 + 28.5, "30 unplayed − 5 % = 28.5 back")
+        self.assertIn("1.5 min fee", self.r.view()["ledger"][0]["note"])
+
+    def test_less_than_the_hour_played_gives_all_added_time_back(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.play.extend(60)
+        self.play_minutes(30)                      # only half the hour itself
+        self.next_day()
+        self.assertEqual(self.r.balance(), 90, "the full 60 back; the unplayed 30 of the hour itself is just gone")
+
+    def test_everything_played_gives_nothing_back(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.play.extend(30)
+        self.play_minutes(90)
+        self.next_day()
+        self.assertEqual(self.r.balance(), 60)
+
+    def test_the_ratio_holds_for_other_numbers(self):
+        self.assertEqual(self.r.settle(3600 + 600, 2400), (28.5, 1.5))   # added 40, played 10 of it
+        self.assertEqual(self.r.settle(3600 + 1200, 7200), (95.0, 5.0))  # added 120, played 20 of it
+        self.assertEqual(self.r.settle(1800, 2700), (45.0, 0.0))         # under the hour: all 45 back
+        self.assertEqual(self.r.settle(3600, 1800), (30.0, 0.0))         # exactly the hour: added time untouched
+
+    def test_adding_after_play_has_started_costs_double(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.assertEqual(self.lock()["play"]["extend_cost"], 1)
+        self.play.skip_reserve()
+        self.play.extend(15)                       # not played yet: still 1:1
+        self.assertEqual(self.r.balance(), 75)
+        self.play_minutes(2)
+        self.assertEqual(self.lock()["play"]["extend_cost"], 2)
+        self.play.extend(15)                       # costs 30
+        self.assertEqual(self.r.balance(), 45)
+        self.assertEqual(self.lock()["play"]["seconds_left"], 3600 + 30 * 60 - 120)
+        with self.assertRaises(self.play.PlayError) as cm:
+            self.play.extend(30)                   # would cost 60, only 45 left
+        self.assertIn("costs 60", str(cm.exception))
+
+    def test_a_late_extension_gives_back_play_minutes_not_the_doubling(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.play.skip_reserve()
+        self.play_minutes(10)
+        self.play.extend(30)                       # costs 60
+        self.play_minutes(30)                      # 40 played in all: still within the hour
+        self.next_day()
+        self.assertEqual(self.r.balance(), 30 + 30, "the 30 unplayed play minutes come back, not 60")
+
+    def test_no_extending_after_the_hour_ended(self):
+        self.r._add(self.today, "banked", 90, "x")
+        self.play_minutes(60)
+        with self.assertRaises(self.play.PlayError):
+            self.play.extend(10)
+
     def test_banking_a_round_once_a_day(self):
         for _ in range(360):
             self.play.use(self.today, 0, 10)
