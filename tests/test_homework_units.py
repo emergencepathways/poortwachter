@@ -119,6 +119,52 @@ class UnitHomeworkTests(OefenBase):
         self.assertEqual([(u["id"], u["manual"]) for u in v["unit_list"]],
                          [("b-o1", False), ("b-o2", True), ("b-o3", False)])
 
+    def test_answers_with_corrections_for_the_app(self):
+        [t] = self.go("2026-11-26")
+        self.oef.next_question(t["id"])
+        self.oef.answer(t["id"], "Tom")  # wrong: the key says Sanne
+        self.oef.next_question(t["id"])
+        a = self.hw.answers(self.h["id"])
+        o1 = a["units"][0]
+        q = o1["questions"][0]
+        self.assertEqual((q["given"], q["correct"], q["expected"]), ("Tom", False, "Sanne"))
+        self.assertEqual(o1["score"], {"correct": 0, "total": 1})
+        self.assertEqual((a["answered"], a["questions"], a["correct"], a["scored"]), (1, 2, 0, 1))
+        self.assertIsNone(a["units"][2]["questions"][0]["given"], "not answered yet")
+        self.assertEqual([u["id"] for u in a["units"]], ["b-o1", "b-o2", "b-o3"], "the book's order")
+
+    def test_an_open_exercise_shows_what_is_answered_so_far(self):
+        self.oef.import_bank(2, {**BOOK2, "units": [BOOK2["units"][0] | {"questions": BOOK2["units"][0]["questions"] + [
+            {"n": "2", "prompt": "Ik heb een hond.", "type": "choice", "options": ["Sanne", "Tom"], "answer": ["Tom"]}]},
+            *BOOK2["units"][1:]]})
+        [t] = self.go("2026-11-26")
+        self.oef.next_question(t["id"])
+        self.oef.answer(t["id"], "Sanne")  # question 1 of 2: the exercise is still open
+        u = self.hw.answers(self.h["id"])["units"][0]
+        self.assertEqual((u["status"], u["questions"][0]["given"], u["questions"][1]["given"]), ("busy", "Sanne", None))
+
+    def test_the_teachers_copy_has_the_answers_as_given_and_no_corrections(self):
+        [t] = self.go("2026-11-26")
+        self.oef.next_question(t["id"])
+        self.oef.answer(t["id"], "Tom")
+        self.hw.tick_unit(self.h["id"], "b-o2", True)
+        page = self.hw.teacher_html(self.h["id"])
+        self.assertIn("Ik heb een kat.", page)
+        self.assertIn('<span class="ans">Tom</span>', page)
+        self.assertNotIn("Sanne</span>", page.split("<div id=\"doc\">")[1].replace("(Sanne / Tom)", ""),
+                         "the key's answer isn't shown as an answer")
+        doc = page.split("<div id=\"doc\">")[1].split("<script>")[0]
+        for word in ("✓", "✗", "Sleutel", "Juist", "right"):
+            self.assertNotIn(word, doc)
+        self.assertIn("Gedaan met de docent.", page)
+        self.assertIn("1 van 2 vragen beantwoord", page)
+
+    def test_only_for_homework_from_a_book(self):
+        h = self.hw.create(3, due="2026-11-27")
+        with self.assertRaises(self.hw.HomeworkError):
+            self.hw.teacher_html(h["id"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

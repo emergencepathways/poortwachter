@@ -360,12 +360,15 @@ function gateCard(P, gating) {
 // -- italki homework: a checklist spread over the days until the next lesson (homework.py)
 function hwDue(day) { return fmtDate(day); }
 function hwItem(h, { compact = false } = {}) {
-  const boxes = h.unit_list ? h.unit_list.map((x) => `<label class="hwbox ${x.out ? 'muted' : ''}" title="${x.manual ? 'With your teacher: tick it yourself' : x.out ? 'Taken out (not possible)' : 'Ticks itself off when you do it in Poortwachter'}"><input type="checkbox" ${x.manual ? `data-hw-unit="${h.id}" data-unit="${esc(x.id)}"` : 'disabled'} ${x.done ? 'checked' : ''}><span>${esc(x.title)}</span></label>`).join('') : Array.from({ length: h.items }, (_, i) => `<label class="hwbox" title="Exercise ${i + 1}"><input type="checkbox" data-hw-tick="${h.id}" data-i="${i}" ${i < h.done ? 'checked' : ''}><span>${i + 1}</span></label>`).join('');
+  const boxes = h.unit_list ? h.unit_list.map((x) => `<label class="hwbox ${x.out ? 'muted' : ''}" title="${x.manual ? 'With your teacher: tick it yourself' : x.out ? 'Taken out (not possible)' : 'Ticks itself off when you do it in Poortwachter'}"><input type="checkbox" ${x.manual ? `data-hw-unit="${h.id}" data-unit="${esc(x.id)}"` : 'disabled'} ${x.done ? 'checked' : ''}><span>${esc(x.title)}${x.score ? ` <b class="hwscore">${esc(x.score)}</b>` : ''}</span></label>`).join('') : Array.from({ length: h.items }, (_, i) => `<label class="hwbox" title="Exercise ${i + 1}"><input type="checkbox" data-hw-tick="${h.id}" data-i="${i}" ${i < h.done ? 'checked' : ''}><span>${i + 1}</span></label>`).join('');
   const words = h.vocab.length ? `<p class="hwwords">${h.vocab_ok ? '✓' : '○'} <b>${h.vocab.length} new word${h.vocab.length === 1 ? '' : 's'}</b> ${h.vocab_ok ? 'are in Anki' : `<span class="muted">(${h.vocab.map(([d]) => esc(d)).join(', ')})</span> · <a href="/files/homework/${h.id}/anki.txt" download>Download for Anki</a> <span class="hint">(Anki → File → Import; ticked off by itself once they're in)</span>`}</p>` : '';
   const started = h.start <= S.state.today.day;
   return `<div class="hw">
     <div class="row" style="justify-content:space-between"><b>${esc(h.title || 'Homework')}${h.book_name ? ` <span class="muted" style="font-weight:400">· ${esc(h.book_name)}</span>` : ''}</b><span class="muted">${h.done_total}/${h.total} done · due ${esc(hwDue(h.due))}${started ? (h.today_task ? (h.today ? ` · <b>${h.today} more today</b>` : ' · <span class="ok">today ✓</span>') : '') : ` · starts ${esc(fmtDate(h.start))}`}</span></div>
     ${h.items ? `<div class="hwboxes">${boxes}</div>` : ''}${words}
+    ${h.unit_list && !compact ? `<div class="row hwactions"><span class="muted small">${h.score && h.score.total ? `${Math.round(100 * h.score.correct / h.score.total)}% right so far (${h.score.correct} of ${h.score.total} checked answers)` : 'No exercises done yet.'}</span>
+      <button class="ghost small" data-hw-answers="${h.id}">📋 My answers &amp; corrections</button>
+      <a class="btn ghost small" href="/files/homework/${h.id}/teacher.html" target="_blank" rel="noopener">📄 For my teacher</a></div>` : ''}
     ${compact ? '' : `<div class="row hwactions"><label class="small muted">Due <input type="date" data-hw-due="${h.id}" value="${h.due}" min="${h.start > S.state.today.day ? h.start : S.state.today.day}"></label><button class="ghost small" data-hw-close="${h.id}" title="Done in class, or dropped: nothing more is asked from tomorrow (today's task stays)">Close from tomorrow</button></div>`}</div>`;
 }
 function homeworkCard(H) {
@@ -420,7 +423,29 @@ document.addEventListener('change', (e) => {
   if (t.matches && t.matches('input[data-hw-unit]')) hwAction(() => post(`/api/homework/${t.dataset.hwUnit}/unit`, { unit: t.dataset.unit, on: t.checked }));
   if (t.matches && t.matches('input[data-hw-due]')) hwAction(() => post(`/api/homework/${t.dataset.hwDue}/due`, { due: t.value }));
 });
+// Every question of a homework from the book, with the answers given and their corrections (the app's view).
+async function panelHwAnswers(hid) {
+  const A = await api(`/api/homework/${hid}/answers`);
+  const mark = (q) => (q.given == null ? '<span class="muted">—</span>' : q.correct === true ? '<span class="ok">✓</span>' : q.correct === false ? '<span class="err">✗</span>' : '<span class="muted">•</span>');
+  const units = A.units.map((u) => `<div class="card"><h3 style="margin:0">${esc(u.section)} ${esc(u.title)} <span class="muted" style="font-weight:400">· p. ${esc(u.pages.join(', '))}${u.score ? ` · ${u.score.correct}/${u.score.total}` : ''}${u.status === 'busy' ? ' · busy' : ''}</span></h3>
+      <p lang="nl" class="muted" style="margin:2px 0 8px">${esc(u.instruction)}</p>
+      ${u.manual ? `<p>${u.status === 'done' ? '✓ Done with your teacher.' : 'With your teacher: not ticked yet.'}</p>` : ''}
+      ${u.questions.map((q) => `<div class="result-item ${q.correct === false ? 'wrong' : ''}">
+        <div class="q" lang="nl">${esc(q.n)}. ${esc(q.prompt)}</div>
+        <div>${mark(q)} <span lang="nl">${q.given == null ? '<span class="muted">not answered yet</span>' : esc(q.given)}</span></div>
+        ${q.expected && q.correct !== true && q.given != null ? `<div class="fix" lang="nl">→ ${esc(q.expected)}</div>` : ''}
+        ${q.feedback ? `<dl><dd>${esc(q.feedback)}</dd></dl>` : ''}
+        ${q.explain && q.given != null && q.correct !== true ? `<div class="hint" lang="nl" style="white-space:pre-line">${esc(q.explain)}</div>` : ''}
+      </div>`).join('')}</div>`).join('');
+  openPanel(`<p class="muted" style="margin:0">📝 italki homework${A.homework.title ? ' · ' + esc(A.homework.title) : ''} · ${esc(A.homework.book)}</p>
+    <h1 id="panel-title">My answers</h1>
+    <div class="card"><b>${A.homework.done} of ${A.homework.total}</b> done · ${A.answered} of ${A.questions} questions answered${A.scored ? ` · <b>${A.correct} of ${A.scored}</b> right (${Math.round(100 * A.correct / A.scored)}%)` : ''}
+      <div class="row" style="margin-top:8px"><a class="btn" href="/files/homework/${hid}/teacher.html" target="_blank" rel="noopener">📄 Document for my teacher</a><span class="hint">Your answers exactly as you gave them, without the corrections.</span></div></div>
+    ${units}`, { wide: true });
+}
 document.addEventListener('click', (e) => {
+  const ans = e.target.closest && e.target.closest('[data-hw-answers]');
+  if (ans) { guard(() => panelHwAnswers(+ans.dataset.hwAnswers)); return; }
   const b = e.target.closest && e.target.closest('[data-hw-close]');
   if (b && confirm('Close this homework? Nothing more is asked from tomorrow; today\'s task stays.')) hwAction(() => post(`/api/homework/${b.dataset.hwClose}/close`));
 });
@@ -1144,7 +1169,8 @@ async function panelOefenen(t) {
       : `<div class="row" style="justify-content:space-between"><span>${x.done ? '✓' : x.out ? '–' : '○'} ${esc(x.title)}${x.out ? ' <span class="hint">(taken out)</span>' : ''}</span>${!x.done && !x.out ? `<button class="small ghost" data-hwgo="${esc(x.id)}">Do this one</button>` : ''}</div>`).join('') : '';
     return `<div class="card" style="margin-top:18px"><h3 style="margin-top:0">📝 ${esc(h?.title || 'italki homework')} · due ${esc(fmtDate(HW.due))}</h3>
       <p class="muted">Today: <b>${HW.done_today} of ${HW.share}</b> · all of it: ${HW.done} of ${HW.total}</p>${list}
-      <p class="hint">Each exercise is checked against the book's key and ticks itself off. Doing more than today's share means less on the coming days.</p></div>`;
+      <p class="hint">Each exercise is checked against the book's key and ticks itself off. Doing more than today's share means less on the coming days.</p>
+      <a class="btn ghost small" href="/files/homework/${HW.id}/teacher.html" target="_blank" rel="noopener">📄 Document for my teacher</a></div>`;
   };
   openPanel(`
     <div class="study">

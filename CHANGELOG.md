@@ -2,6 +2,16 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.24.0] - 2026-12-03
+
+### Added
+- Progress through homework from a textbook: each exercise shows its score on the homework card, with the share of
+  checked answers that were right so far.
+- "My answers & corrections": every question of the homework with the answer given, ✓ or ✗, the key's answer (or
+  Claude's correction) and the explanation. An exercise that's half done shows what's answered so far.
+- "For my teacher": a clean document of every question with the answers exactly as given, without corrections or
+  scores (unanswered questions show a dash). Print it, save it as PDF, or copy it into a Google Doc.
+
 ## [4.23.0] - 2026-12-03
 
 ### Added

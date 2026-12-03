@@ -431,3 +431,5 @@ kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bot
 
 .hwunits { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
 .hwunits label.inline { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+.hwscore { font-size: .78rem; color: var(--good); margin-left: 4px; }
+.hwactions a.btn { padding: 3px 10px; font-size: .85rem; }

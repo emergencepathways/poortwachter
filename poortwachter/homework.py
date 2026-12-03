@@ -433,7 +433,13 @@ def view(day=None):
             by_id = {u["id"]: u for u in oefenen.units(h["book"])}
             book = db.connect().execute("SELECT name FROM textbooks WHERE id = ?", (h["book"],)).fetchone()
             h["book_name"] = book["name"] if book else "?"
+            att = {r["unit_id"]: r for r in db.connect().execute(
+                "SELECT unit_id, correct, total FROM unit_attempts a WHERE textbook_id = ? AND ts = (SELECT MAX(ts) "
+                "FROM unit_attempts b WHERE b.textbook_id = a.textbook_id AND b.unit_id = a.unit_id)", (h["book"],))}
+            h["score"] = {"correct": sum(att[u]["correct"] for u in h["units"] if u in att),
+                          "total": sum(att[u]["total"] for u in h["units"] if u in att)}
             h["unit_list"] = [{"id": uid, "title": f"{by_id[uid]['section']} {by_id[uid]['title']}" if uid in by_id else uid,
+                               "score": f"{att[uid]['correct']}/{att[uid]['total']}" if uid in att and att[uid]["total"] else None,
                                "manual": uid in by_id and by_id[uid]["mode"] in oefenen.NOT_SERVED,
                                "done": uid in h["units_done"],
                                "out": (st.get(uid) or {}).get("status") == "unsupported"} for uid in h["units"]]
@@ -443,3 +449,118 @@ def view(day=None):
     return {"homework": out, "doc": s["doc"], "minutes": s["minutes"], "min_per_item": s["min_per_item"],
             "deck": s["deck"], "suggestion": sugg if sugg.get("new_images") or sugg.get("new_vocab") else None,
             "due_default": default_due(day), "lesson": next_lesson(day)}
+
+
+# ---------------------------------------------------------------- answers: progress, corrections, the teacher's copy
+
+
+def answers(hid):
+    """Homework from a textbook: every exercise with every question and the answers given, in the book's order. The
+    latest finished attempt of each exercise, or what's been answered so far in one that's open today. Each answer
+    keeps its correction (verdict, the key's answer, Claude's feedback) for the app; teacher_html leaves them out."""
+    from . import oefenen
+    h = get(hid)
+    if not h["units"]:
+        raise HomeworkError("This homework isn't made of textbook exercises.")
+    conn = db.connect()
+    by_id = {u["id"]: u for u in oefenen.units(h["book"])}
+    st = oefenen.states(h["book"])
+    open_now = {}
+    for t in conn.execute("SELECT id, progress, params FROM tasks WHERE source = 'homework' AND kind = 'textbook'"):
+        params, prog = json.loads(t["params"] or "{}"), json.loads(t["progress"] or "{}")
+        if params.get("homework") == hid and prog.get("unit") and prog.get("results"):
+            open_now[prog["unit"]] = prog["results"]
+    out, answered, correct, scored = [], 0, 0, 0
+    for uid in [u for u in by_id if u in h["units"]]:  # the book's order
+        u = by_id[uid]
+        att = conn.execute("SELECT day, correct, total, results, ts FROM unit_attempts WHERE textbook_id = ? "
+                           "AND unit_id = ? ORDER BY ts DESC LIMIT 1", (h["book"], uid)).fetchone()
+        given = {}
+        state = (st.get(uid) or {}).get("status") or "open"
+        results = json.loads(att["results"]) if att else []
+        if uid in open_now:
+            results, state = open_now[uid], "busy"
+        for r in results:
+            given[str(r.get("n"))] = r
+        qs = []
+        for q in u["questions"]:
+            r = given.get(q["n"])
+            qs.append({"n": q["n"], "prompt": q["prompt"], "type": q["type"], "options": q["options"],
+                       "given": r.get("given") if r else None,
+                       "correct": r.get("correct") if r else None, "verdict": r.get("verdict") if r else None,
+                       "expected": (r.get("corrected") or r.get("expected")) if r else None,
+                       "feedback": r.get("feedback") if r else None, "explain": q.get("explain") or None})
+            if r:
+                answered += 1
+                if r.get("correct") is not None:
+                    scored += 1
+                    correct += bool(r.get("correct"))
+        out.append({"id": uid, "section": u["section"], "title": u["title"], "instruction": u["instruction"],
+                    "example": u.get("example") or "", "pages": u.get("page_labels") or u["pages"],
+                    "mode": u["mode"], "status": "done" if uid in h["ticked"] else state,
+                    "manual": u["mode"] in oefenen.NOT_SERVED,
+                    "score": {"correct": att["correct"], "total": att["total"]} if att and uid not in open_now else None,
+                    "day": att["day"] if att else None, "questions": qs})
+    book = conn.execute("SELECT name FROM textbooks WHERE id = ?", (h["book"],)).fetchone()
+    total_q = sum(len(x["questions"]) for x in out)
+    return {"homework": {"id": h["id"], "title": h["title"], "due": h["due"], "book": book["name"] if book else "",
+                         "done": h["done_total"], "total": h["total"]},
+            "units": out, "answered": answered, "questions": total_q, "correct": correct, "scored": scored}
+
+
+def teacher_html(hid):
+    """A clean page for the teacher: every question with the answers exactly as given, no corrections or scores.
+    Printable (or save as PDF), and copyable into a Google Doc."""
+    a = answers(hid)
+    h = a["homework"]
+    e = html.escape
+    parts = []
+    for u in a["units"]:
+        pages = ", ".join(str(p) for p in u["pages"])
+        parts.append(f'<section><h2>{e(u["section"])} {e(u["title"])}</h2>'
+                     f'<p class="meta">p. {e(pages)}</p><p class="ins">{e(u["instruction"])}</p>')
+        if u["manual"]:
+            parts.append(f'<p class="ans">{"Gedaan met de docent." if u["status"] == "done" else "Nog niet gedaan."}</p>')
+        for q in u["questions"]:
+            given = q["given"]
+            opts = f' <span class="opts">({e(" / ".join(q["options"]))})</span>' if q["options"] else ""
+            ans = f'<span class="ans">{e(given)}</span>' if given not in (None, "") else '<span class="none">—</span>'
+            parts.append(f'<div class="q"><span class="n">{e(q["n"])}</span> <span class="p">{e(q["prompt"])}</span>'
+                         f'{opts}<div class="a">{ans}</div></div>')
+        parts.append("</section>")
+    title = f"Huiswerk{(' · ' + h['title']) if h['title'] else ''}"
+    return f"""<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><title>{e(title)}</title>
+<style>
+ body {{ font: 15px/1.5 Georgia, 'Times New Roman', serif; color: #111; background: #fff; max-width: 760px;
+        margin: 32px auto; padding: 0 20px; }}
+ h1 {{ font-size: 1.5rem; margin: 0 0 4px; }} h2 {{ font-size: 1.1rem; margin: 26px 0 2px; }}
+ .meta, .sub {{ color: #555; margin: 0; font-size: .9rem; }} .ins {{ font-style: italic; margin: 4px 0 10px; }}
+ .q {{ margin: 0 0 10px; break-inside: avoid; }} .n {{ font-weight: bold; }} .opts {{ color: #666; font-size: .9rem; }}
+ .a {{ margin: 2px 0 0 1.4em; }} .ans {{ color: #0b3d91; }} .none {{ color: #999; }}
+ .bar {{ position: sticky; top: 0; background: #f4f1ea; padding: 8px 12px; border-radius: 6px; margin-bottom: 16px;
+        font: 14px system-ui, sans-serif; display: flex; gap: 8px; align-items: center; }}
+ .bar button {{ font: inherit; padding: 4px 10px; }}
+ @media print {{ .bar {{ display: none; }} body {{ margin: 0 auto; }} }}
+</style></head><body>
+<div class="bar"><b>For your teacher</b> · your answers as you gave them, without corrections
+ <span style="flex:1"></span><button onclick="window.print()">Print / save as PDF</button>
+ <button id="copy">Copy for Google Docs</button></div>
+<div id="doc">
+<h1>{e(title)}</h1>
+<p class="sub">{e(h['book'])} · {a['answered']} van {a['questions']} vragen beantwoord</p>
+{''.join(parts)}
+</div>
+<script>
+document.getElementById('copy').onclick = async () => {{
+  const el = document.getElementById('doc');
+  try {{
+    await navigator.clipboard.write([new ClipboardItem({{'text/html': new Blob([el.innerHTML], {{type: 'text/html'}}),
+      'text/plain': new Blob([el.innerText], {{type: 'text/plain'}})}})]);
+    document.getElementById('copy').textContent = 'Copied ✓';
+  }} catch (err) {{
+    const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    document.getElementById('copy').textContent = 'Selected: press Ctrl+C';
+  }}
+}};
+</script></body></html>"""

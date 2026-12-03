@@ -388,6 +388,11 @@ def api_homework_tick(h, m):
     return homework.view()
 
 
+@route("GET", r"/api/homework/(\d+)/answers")
+def api_homework_answers(h, m):
+    return homework.answers(int(m.group(1)))
+
+
 @route("POST", r"/api/homework/(\d+)/unit")
 def api_homework_unit(h, m):
     b = h.json()
@@ -1332,6 +1337,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "Not found."}, 404)
                 return
             self.send_file(p)
+            return
+        mt = re.match(r"^/files/homework/(\d+)/teacher\.html$", path)
+        if mt:
+            try:
+                data = homework.teacher_html(int(mt.group(1))).encode()
+            except homework.HomeworkError:
+                self.send_json({"error": "Not found."}, 404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         mh = re.match(r"^/files/homework/(\d+)/anki\.txt$", path)
         if mh:
