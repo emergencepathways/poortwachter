@@ -428,3 +428,6 @@ kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bot
 .flongrow label { font-size: .88rem; font-weight: 600; }
 .flongrow select { max-width: 280px; padding: 3px 6px; }
 .fbar .flong { margin-right: 1px; }
+
+.hwunits { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.hwunits label.inline { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }

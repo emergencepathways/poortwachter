@@ -13,6 +13,10 @@
 - The new words are one more item on the checklist. They're ticked off by themselves once they're in Anki (any
   deck); Poortwachter offers them as a file Anki can import.
 - Closing homework (done in class, or the teacher dropped it) applies from the next day: today's task stays.
+- Homework can also be exercises from a textbook's exercise bank (`book` + `units`): then each exercise is one item,
+  the day's task is a textbook task that serves only those exercises (oefenen, checked against the key), and an
+  exercise ticks itself off once it's done there (also in that book's own progress). Exercises that can't be served
+  (with a partner or teacher) are ticked by hand; "Not possible" takes an exercise out of the homework.
 """
 
 import datetime as dt
@@ -41,9 +45,27 @@ def _add(day, n):
     return (dt.date.fromisoformat(day) + dt.timedelta(days=n)).isoformat()
 
 
+def _unit_states(h):
+    """For homework from a textbook's bank: (unit ids that count, ids done). Done = finished in Poortwachter (or
+    ticked by hand when it can't be served); taken out ("not possible") = not counted any more."""
+    from . import oefenen
+    units = h["units"]
+    st = {r["unit_id"]: r["status"] for r in db.connect().execute(
+        "SELECT unit_id, status FROM unit_state WHERE textbook_id = ?", (h["book"],))}
+    counted = [u for u in units if st.get(u) != "unsupported"]
+    done = {u for u in counted if st.get(u) in ("done", "italki") or u in h["ticked"]}
+    return counted, done
+
+
 def _row(r):
     h = dict(r)
     h["vocab"] = json.loads(h["vocab"] or "[]")
+    h["units"] = json.loads(h.get("units") or "[]")
+    h["ticked"] = json.loads(h.get("ticked") or "[]")
+    if h["units"]:
+        counted, done = _unit_states(h)
+        h["items"], h["done"] = len(counted), len(done)
+        h["units_done"] = sorted(done)
     h["total"] = h["items"] + (1 if h["vocab"] else 0)
     h["done_total"] = min(h["done"], h["items"]) + (1 if h["vocab"] and h["vocab_ok"] else 0)
     h["left"] = max(0, h["total"] - h["done_total"])
@@ -126,14 +148,25 @@ def _vocab(pairs):
     return out[:80]
 
 
-def create(items, due=None, title="", vocab=None):
+def create(items, due=None, title="", vocab=None, book=None, units=None):
     today = roster.today()
     start = _add(today, 1)
+    vocab = _vocab(vocab)
+    if units:
+        from . import oefenen
+        try:
+            book = int(book)
+        except (TypeError, ValueError):
+            raise HomeworkError("Which textbook are the exercises from?") from None
+        known = {u["id"] for u in oefenen.units(book)}
+        units = list(dict.fromkeys(str(u) for u in units))
+        if not units or any(u not in known for u in units):
+            raise HomeworkError("Some of those exercises aren't in that textbook's exercise bank.")
+        items = len(units)
     try:
         items = int(items)
     except (TypeError, ValueError):
         raise HomeworkError("How many exercises? Give a number.") from None
-    vocab = _vocab(vocab)
     if items < 0 or items > MAX_ITEMS or (items == 0 and not vocab):
         raise HomeworkError(f"Between 1 and {MAX_ITEMS} exercises (or 0 with new words).")
     due = due or default_due(today)
@@ -146,8 +179,9 @@ def create(items, due=None, title="", vocab=None):
     if due > _add(today, 28):
         raise HomeworkError("Due within four weeks, please.")
     cur = db.connect().execute(
-        "INSERT INTO homework (created, start, due, title, items, vocab) VALUES (?, ?, ?, ?, ?, ?)",
-        (time.time(), start, due, (title or "").strip()[:120], items, json.dumps(vocab, ensure_ascii=False)))
+        "INSERT INTO homework (created, start, due, title, items, vocab, book, units) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (time.time(), start, due, (title or "").strip()[:120], items, json.dumps(vocab, ensure_ascii=False),
+         book if units else None, json.dumps(units or [])))
     db.log("homework", f"added: {items} exercises{f', {len(vocab)} words' if vocab else ''}, due {due}")
     check_anki(cur.lastrowid)
     return get(cur.lastrowid)
@@ -156,9 +190,35 @@ def create(items, due=None, title="", vocab=None):
 def tick(hid, done):
     """Set how many exercises are done (ticking off or back). Anything can be ticked any day."""
     h = get(hid)
+    if h["units"]:
+        raise HomeworkError("These exercises tick themselves off when you do them in Poortwachter.")
     done = max(0, min(int(done), h["items"]))
     db.connect().execute("UPDATE homework SET done = ? WHERE id = ?", (done, hid))
     return get(hid)
+
+
+def tick_unit(hid, unit_id, on):
+    """Homework from a textbook: an exercise that can't be served here (with a partner or your teacher) is ticked by
+    hand. The others are checked against the key, so they only tick themselves off."""
+    from . import oefenen
+    h = get(hid)
+    if unit_id not in h["units"]:
+        raise HomeworkError("That exercise isn't part of this homework.")
+    u = oefenen.unit(unit_id, h["book"])
+    if not u or u["mode"] not in oefenen.NOT_SERVED:
+        raise HomeworkError("Do this exercise in Poortwachter: it's checked against the key and ticks itself off.")
+    ticked = [x for x in h["ticked"] if x != unit_id] + ([unit_id] if on else [])
+    db.connect().execute("UPDATE homework SET ticked = ? WHERE id = ?", (json.dumps(ticked), hid))
+    return get(hid)
+
+
+def open_units(h):
+    """The homework's exercises still to do that Poortwachter can serve, in the book's order."""
+    from . import oefenen
+    st = oefenen.states(h["book"])
+    want = set(h["units"])
+    return [u for u in oefenen.units(h["book"]) if u["id"] in want and u["mode"] not in oefenen.NOT_SERVED
+            and (st.get(u["id"]) or {}).get("status") not in oefenen.CLOSED]
 
 
 def change_due(hid, due):
@@ -194,6 +254,17 @@ def add_today(day):
         if n <= 0:
             continue
         label = f"{n} item{'s' if n != 1 else ''}"
+        if h["units"]:
+            todo = open_units(h)
+            est = sum(u["minutes"] for u in todo[:n]) or n * int(s["min_per_item"])
+            ids.append(roster._insert_task({
+                "day": day, "activity_id": None, "name": f"italki huiswerk: {n} oefening{'en' if n != 1 else ''}"
+                                                         + (f" ({h['title']})" if h["title"] else ""),
+                "category": "writing", "kind": "textbook", "source": "homework", "position": 900 + i,
+                "est_min": max(int(s["minutes"]), est),
+                "params": {"textbook_id": h["book"], "minutes": int(s["minutes"]), "homework": h["id"], "share": n,
+                           "start_done": h["done_total"]}}))
+            continue
         ids.append(roster._insert_task({
             "day": day, "activity_id": None, "name": f"italki huiswerk: {label}"
                                                      + (f" ({h['title']})" if h["title"] else ""),
@@ -356,6 +427,16 @@ def view(day=None):
         else:
             h["today"] = 0
         h["days_left"] = len(_work_days(max(day, h["start"]), h["due"])) if h["due"] >= day else 0
+        if h["units"]:
+            from . import oefenen
+            st = oefenen.states(h["book"])
+            by_id = {u["id"]: u for u in oefenen.units(h["book"])}
+            book = db.connect().execute("SELECT name FROM textbooks WHERE id = ?", (h["book"],)).fetchone()
+            h["book_name"] = book["name"] if book else "?"
+            h["unit_list"] = [{"id": uid, "title": f"{by_id[uid]['section']} {by_id[uid]['title']}" if uid in by_id else uid,
+                               "manual": uid in by_id and by_id[uid]["mode"] in oefenen.NOT_SERVED,
+                               "done": uid in h["units_done"],
+                               "out": (st.get(uid) or {}).get("status") == "unsupported"} for uid in h["units"]]
         out.append(h)
     s = settings()
     sugg = db.get_setting("italki_doc_check") or {}

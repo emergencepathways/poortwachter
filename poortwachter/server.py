@@ -364,7 +364,7 @@ def api_homework_add(h, m):
     vocab = b.get("vocab") or []
     if isinstance(vocab, str):
         vocab = [line for line in vocab.splitlines() if line.strip()]
-    homework.create(b.get("items"), b.get("due") or None, b.get("title", ""), vocab)
+    homework.create(b.get("items"), b.get("due") or None, b.get("title", ""), vocab, b.get("book"), b.get("units"))
     if b.get("from_doc"):
         homework.mark_doc_seen()
     return homework.view()
@@ -385,6 +385,13 @@ def api_homework_dismiss(h, m):
 @route("POST", r"/api/homework/(\d+)/tick")
 def api_homework_tick(h, m):
     homework.tick(int(m.group(1)), h.json().get("done", 0))
+    return homework.view()
+
+
+@route("POST", r"/api/homework/(\d+)/unit")
+def api_homework_unit(h, m):
+    b = h.json()
+    homework.tick_unit(int(m.group(1)), str(b.get("unit", "")), bool(b.get("on", True)))
     return homework.view()
 
 
@@ -688,6 +695,19 @@ def api_task_focus(h, m):
     db.connect().execute("UPDATE tasks SET params = ? WHERE id = ?", (json.dumps(p), t["id"]))
     roster.mark_edited(t["day"])
     return roster.public_task(roster.task(t["id"]))
+
+
+@route("GET", r"/api/oefenen/book/(\d+)")
+def api_oef_book(h, m):
+    """Another textbook's exercise bank (for picking italki homework from it), without making it the active book."""
+    bid = int(m.group(1))
+    if not oefenen.has_bank(bid):
+        return {"textbook_id": bid, "units": []}
+    st = oefenen.states(bid)
+    return {"textbook_id": bid, "units": [
+        {k: u.get(k) for k in ("id", "chapter", "section", "title", "pages", "page_labels", "mode", "minutes")}
+        | {"questions": len(u["questions"]), "status": (st.get(u["id"]) or {}).get("status") or "open"}
+        for u in oefenen.units(bid)]}
 
 
 @route("GET", r"/api/oefenen")

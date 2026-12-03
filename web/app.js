@@ -360,11 +360,11 @@ function gateCard(P, gating) {
 // -- italki homework: a checklist spread over the days until the next lesson (homework.py)
 function hwDue(day) { return fmtDate(day); }
 function hwItem(h, { compact = false } = {}) {
-  const boxes = Array.from({ length: h.items }, (_, i) => `<label class="hwbox" title="Exercise ${i + 1}"><input type="checkbox" data-hw-tick="${h.id}" data-i="${i}" ${i < h.done ? 'checked' : ''}><span>${i + 1}</span></label>`).join('');
+  const boxes = h.unit_list ? h.unit_list.map((x) => `<label class="hwbox ${x.out ? 'muted' : ''}" title="${x.manual ? 'With your teacher: tick it yourself' : x.out ? 'Taken out (not possible)' : 'Ticks itself off when you do it in Poortwachter'}"><input type="checkbox" ${x.manual ? `data-hw-unit="${h.id}" data-unit="${esc(x.id)}"` : 'disabled'} ${x.done ? 'checked' : ''}><span>${esc(x.title)}</span></label>`).join('') : Array.from({ length: h.items }, (_, i) => `<label class="hwbox" title="Exercise ${i + 1}"><input type="checkbox" data-hw-tick="${h.id}" data-i="${i}" ${i < h.done ? 'checked' : ''}><span>${i + 1}</span></label>`).join('');
   const words = h.vocab.length ? `<p class="hwwords">${h.vocab_ok ? '✓' : '○'} <b>${h.vocab.length} new word${h.vocab.length === 1 ? '' : 's'}</b> ${h.vocab_ok ? 'are in Anki' : `<span class="muted">(${h.vocab.map(([d]) => esc(d)).join(', ')})</span> · <a href="/files/homework/${h.id}/anki.txt" download>Download for Anki</a> <span class="hint">(Anki → File → Import; ticked off by itself once they're in)</span>`}</p>` : '';
   const started = h.start <= S.state.today.day;
   return `<div class="hw">
-    <div class="row" style="justify-content:space-between"><b>${esc(h.title || 'Homework')}</b><span class="muted">${h.done_total}/${h.total} done · due ${esc(hwDue(h.due))}${started ? (h.today_task ? (h.today ? ` · <b>${h.today} more today</b>` : ' · <span class="ok">today ✓</span>') : '') : ` · starts ${esc(fmtDate(h.start))}`}</span></div>
+    <div class="row" style="justify-content:space-between"><b>${esc(h.title || 'Homework')}${h.book_name ? ` <span class="muted" style="font-weight:400">· ${esc(h.book_name)}</span>` : ''}</b><span class="muted">${h.done_total}/${h.total} done · due ${esc(hwDue(h.due))}${started ? (h.today_task ? (h.today ? ` · <b>${h.today} more today</b>` : ' · <span class="ok">today ✓</span>') : '') : ` · starts ${esc(fmtDate(h.start))}`}</span></div>
     ${h.items ? `<div class="hwboxes">${boxes}</div>` : ''}${words}
     ${compact ? '' : `<div class="row hwactions"><label class="small muted">Due <input type="date" data-hw-due="${h.id}" value="${h.due}" min="${h.start > S.state.today.day ? h.start : S.state.today.day}"></label><button class="ghost small" data-hw-close="${h.id}" title="Done in class, or dropped: nothing more is asked from tomorrow (today's task stays)">Close from tomorrow</button></div>`}</div>`;
 }
@@ -381,6 +381,10 @@ function homeworkCard(H) {
 function hwForm(pre = {}) {
   const H = S.state.homework;
   $('#hw-form').innerHTML = `<div class="card" style="margin-top:8px"><h3 style="margin-top:0">Add homework</h3>
+    <details id="hwf-bookbox" ${pre.book ? 'open' : ''}><summary>From a textbook's exercises (checked against its key)</summary>
+      <div class="row"><select id="hwf-book" style="flex:1"><option value="">Choose a textbook…</option></select></div>
+      <div id="hwf-units" class="hwunits"></div>
+      <p class="hint">Each exercise you tick is one item. They're served one question at a time in the homework task and tick themselves off when done (also in that book's progress). Exercises with your teacher are ticked by hand.</p></details>
     <div class="row"><label>Exercises <input type="number" id="hwf-items" min="0" max="60" value="${pre.items ?? ''}" style="max-width:90px"></label>
       <label>Due <input type="date" id="hwf-due" value="${pre.due || H.due_default}" min="${S.state.today.day}"></label>
       <label style="flex:1">Name (optional) <input type="text" id="hwf-title" placeholder="e.g. Hoofdstuk 4" value="${esc(pre.title || '')}"></label></div>
@@ -388,8 +392,21 @@ function hwForm(pre = {}) {
     <label for="hwf-vocab">New words, one per line: <code>woord - meaning</code> (optional)</label><textarea id="hwf-vocab" rows="3" lang="nl">${esc((pre.vocab || []).map(([d, e]) => `${d} - ${e}`).join('\n'))}</textarea>
     <div class="row"><button id="hwf-save">Add</button><button class="ghost" id="hwf-cancel">Cancel</button></div></div>`;
   $('#hwf-cancel').onclick = () => { $('#hw-form').innerHTML = ''; };
+  const units = () => [...$$('#hwf-units input:checked')].map((c) => c.value);
+  api('/api/textbooks').then((B) => {
+    $('#hwf-book').innerHTML += B.books.map((b) => `<option value="${b.id}">${esc(b.name)}${b.id === B.active ? ' (daily textbook)' : ''}</option>`).join('');
+    if (pre.book) { $('#hwf-book').value = pre.book; $('#hwf-book').onchange(); }
+  }).catch(() => {});
+  $('#hwf-book').onchange = async () => {
+    const id = $('#hwf-book').value;
+    if (!id) { $('#hwf-units').innerHTML = ''; return; }
+    const ov = await api(`/api/oefenen/book/${id}`);
+    $('#hwf-units').innerHTML = ov.units.length ? ov.units.map((u) => `<label class="inline small"><input type="checkbox" value="${esc(u.id)}" ${u.status === 'done' ? '' : ''}> H${u.chapter} · ${esc(u.section)} ${esc(u.title)} <span class="muted">p. ${esc((u.page_labels && u.page_labels[0]) || u.pages.join('–'))}${u.status !== 'open' ? ' · ' + esc(u.status) : ''}${['partner', 'website'].includes(u.mode) ? ' · with your teacher' : ''}</span></label>`).join('')
+      : '<p class="muted">This textbook has no exercise bank yet: import one in the Textbook tab.</p>';
+    $$('#hwf-units input').forEach((c) => (c.onchange = () => { const n = units().length; if (n) $('#hwf-items').value = n; $('#hwf-items').disabled = !!n; }));
+  };
   $('#hwf-save').onclick = (e) => guard(async () => {
-    const H2 = await post('/api/homework', { items: +$('#hwf-items').value || 0, due: $('#hwf-due').value, title: $('#hwf-title').value, vocab: $('#hwf-vocab').value, from_doc: !!pre.fromDoc });
+    const H2 = await post('/api/homework', { book: units().length ? +$('#hwf-book').value : null, units: units(), items: +$('#hwf-items').value || 0, due: $('#hwf-due').value, title: $('#hwf-title').value, vocab: $('#hwf-vocab').value, from_doc: !!pre.fromDoc });
     S.state.homework = H2; toast('Homework added: it starts tomorrow.'); viewToday();
   }, e.target);
 }
@@ -400,6 +417,7 @@ async function hwAction(fn) {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.matches && t.matches('input[data-hw-tick]')) hwAction(() => post(`/api/homework/${t.dataset.hwTick}/tick`, { done: t.checked ? +t.dataset.i + 1 : +t.dataset.i }));
+  if (t.matches && t.matches('input[data-hw-unit]')) hwAction(() => post(`/api/homework/${t.dataset.hwUnit}/unit`, { unit: t.dataset.unit, on: t.checked }));
   if (t.matches && t.matches('input[data-hw-due]')) hwAction(() => post(`/api/homework/${t.dataset.hwDue}/due`, { due: t.value }));
 });
 document.addEventListener('click', (e) => {
@@ -729,7 +747,7 @@ async function openTask(id) {
     $('#reveal').onclick = (e) => guard(async () => { await post(`/api/tasks/${id}/reveal`); await loadState(); openTask(id); }, e.target);
     return;
   }
-  if (t.status === 'done' && t.kind === 'textbook' && t.day === S.state?.today?.day && await hasBank()) return panelOefenen(t);
+  if (t.status === 'done' && t.kind === 'textbook' && t.day === S.state?.today?.day && (t.params?.homework || await hasBank())) return panelOefenen(t);
   if (t.status === 'done') return openDone(t);
   const fn = { anki: panelCheck, bw_reading: panelCheck, bw_cards: panelCheck, bw_diary: panelCheck, garmin: panelCheck, timer: panelTimer, note: panelNote, recording: panelRecording, textbook: panelTextbook, honor: panelHonor }[t.kind];
   if (fn) fn(t);
@@ -1095,7 +1113,7 @@ async function panelBlocked(t, reason, options) {
 async function panelTextbook(t) {
   const bl = await api(`/api/tasks/${t.id}/blocked`).catch(() => ({}));
   if (bl.blocked) return panelBlocked(t, bl.blocked, bl.options || []);
-  if (await hasBank()) return panelOefenen(t);
+  if (t.params?.homework || await hasBank()) return panelOefenen(t);
   const target = await api(`/api/tasks/${t.id}/textbook`);
   if (target.error) {
     openPanel(`${panelHead(t)}<div class="card"><p class="err">${esc(target.error)}</p><a class="btn" href="#textbook" onclick="closePanel(true)">Go to Textbook</a></div>`);
@@ -1116,7 +1134,18 @@ async function panelOefenen(t) {
   let st = await api(`/api/tasks/${t.id}/oefenen`);
   let secs = st.seconds; let lastTick = Date.now(); let shownPage = null; let beatIv = null; let tickIv = null;
   let lastResult = null; let unitResult = null;
-  const overview = await api('/api/oefenen');
+  const HW = st.homework; // an italki homework task: only the homework's exercises
+  const overview = HW ? { units: [] } : await api('/api/oefenen');
+  const hwRow = () => (S.state?.homework?.homework || []).find((h) => h.id === HW.id);
+  const hwBox = () => {
+    const h = hwRow();
+    const list = h && h.unit_list ? h.unit_list.map((x) => x.manual
+      ? `<label class="inline"><input type="checkbox" data-hwu="${esc(x.id)}" ${x.done ? 'checked' : ''}> ${esc(x.title)} <span class="hint">(with your teacher: tick it yourself)</span></label>`
+      : `<div class="row" style="justify-content:space-between"><span>${x.done ? '✓' : x.out ? '–' : '○'} ${esc(x.title)}${x.out ? ' <span class="hint">(taken out)</span>' : ''}</span>${!x.done && !x.out ? `<button class="small ghost" data-hwgo="${esc(x.id)}">Do this one</button>` : ''}</div>`).join('') : '';
+    return `<div class="card" style="margin-top:18px"><h3 style="margin-top:0">📝 ${esc(h?.title || 'italki homework')} · due ${esc(fmtDate(HW.due))}</h3>
+      <p class="muted">Today: <b>${HW.done_today} of ${HW.share}</b> · all of it: ${HW.done} of ${HW.total}</p>${list}
+      <p class="hint">Each exercise is checked against the book's key and ticks itself off. Doing more than today's share means less on the coming days.</p></div>`;
+  };
   openPanel(`
     <div class="study">
       <div class="pdfpane-wrap">
@@ -1126,13 +1155,13 @@ async function panelOefenen(t) {
       </div>
       <div class="side">
         <div class="spread">
-          <div><p class="muted" style="margin:0">📘 Textbook · ${Math.round(st.target / 60)} min${st.hardcore ? ' · hardcore (70%+)' : ''}</p><h1 id="panel-title" style="margin:2px 0 0">Oefenen</h1></div>
+          <div><p class="muted" style="margin:0">${HW ? '📝 italki huiswerk' : '📘 Textbook'} · ${Math.round(st.target / 60)} min${st.hardcore ? ' · hardcore (70%+)' : ''}</p><h1 id="panel-title" style="margin:2px 0 0">Oefenen</h1></div>
           <div style="text-align:right"><div class="clock" id="oclock" style="font-size:2rem;margin:0">00:00</div><div class="muted small" id="ostats"></div></div>
         </div>
         <div class="bar"><span id="obar"></span></div>
         <div id="obanner"></div>
         <div id="obody"></div>
-        <details style="margin-top:18px"><summary>Choose a chapter or exercise · Did it with italki</summary>
+        ${HW ? '<div id="ohw"></div>' : `<details style="margin-top:18px"><summary>Choose a chapter or exercise · Did it with italki</summary>
           <label for="ofocus">Work on</label>
           <div class="row"><select id="ofocus" style="flex:1">${overview.units.filter((u) => !['partner', 'website'].includes(u.mode)).map((u) => `<option value="${esc(u.id)}">${esc(`H${u.chapter} · ${u.section} ${u.title}`)}${u.status !== 'open' ? ' · ' + esc(u.status) : ''}</option>`).join('')}</select><button class="small ghost" id="ofocus-go">Go</button></div>
           <p class="hint">Your place in the book is kept: exercises you skip stay open, and the textbook tab can switch back to the full book.</p>
@@ -1142,7 +1171,7 @@ async function panelOefenen(t) {
           <div class="row"><div style="flex:1"><label for="oit-from">or pages</label><input type="number" id="oit-from" min="1"></div><div style="flex:1"><label for="oit-to">to</label><input type="number" id="oit-to" min="1"></div></div>
           <label for="oit-note">What did you do?</label><textarea id="oit-note" rows="3" placeholder="Met mijn docent heb ik … gedaan."></textarea>
           <button id="oit-go" style="margin-top:8px">Count it</button>
-        </details>
+        </details>`}
       </div>
     </div>`, { wide: true });
 
@@ -1161,7 +1190,10 @@ async function panelOefenen(t) {
   };
   const banner = () => {
     const b = [];
-    if (st.done) {
+    if (HW) {
+      if (st.done) b.push('<div class="card ok-card"><b>✓ Today\'s homework is done.</b> Keep going if you like: every exercise you do now asks less on the coming days.</div>');
+      else if (secs >= st.target && HW.check && !st.unit) b.push(`<div class="card">⏱ Time's up. ${esc(HW.check)}</div>`);
+    } else if (st.done) {
       b.push(`<div class="card ok-card"><b>✓ Today's textbook task is done.</b> Keep going if you like: past ${Math.round(2 * st.target / 60)} min with at least one more exercise earns +1 hour toward a free day${st.bonus_hour ? ' (earned ✓)' : ''}.</div>`);
     } else if (secs >= st.target && st.unit) {
       b.push('<div class="card">⏱ Time\'s up: finish this exercise and the task counts.</div>');
@@ -1238,9 +1270,19 @@ async function panelOefenen(t) {
       </div>`).join('')}
     <button class="big" id="onext" style="margin-top:10px">Next exercise →</button>`;
 
+  const drawHw = () => {
+    if (!HW || !$('#ohw')) return;
+    $('#ohw').innerHTML = hwBox();
+    $$('[data-hwgo]').forEach((b) => (b.onclick = () => guard(async () => { const r = await post(`/api/tasks/${t.id}/oefenen/next`, { focus: b.dataset.hwgo }); set(r); unitResult = null; lastResult = null; render(); }, b)));
+    $$('[data-hwu]').forEach((c) => (c.onchange = () => guard(async () => {
+      S.state.homework = await post(`/api/homework/${HW.id}/unit`, { unit: c.dataset.hwu, on: c.checked });
+      Object.assign(st, await api(`/api/tasks/${t.id}/oefenen`)); render();
+    })));
+  };
   function render() {
     const body = $('#obody');
     draw(); banner();
+    if (HW) { Object.assign(HW, st.homework || {}); api('/api/homework').then((H) => { if (S.state) S.state.homework = H; drawHw(); }).catch(() => drawHw()); }
     if (st.resume_choice) {
       const rc = st.resume_choice;
       body.innerHTML = `<div class="card"><p><b>Where do you want to continue?</b></p>
@@ -1255,7 +1297,7 @@ async function panelOefenen(t) {
       return;
     }
     if (!st.unit) {
-      body.innerHTML = st.empty ? `<div class="card">Nothing left to serve today: the book is done, the rest is skipped for today, or the exercises left need Claude while it isn't working. Choose one below${st.done ? '' : ', or swap this task'}.${st.done ? '' : '<div><button class="big" id="oswap" style="margin-top:10px">Do something else today</button></div>'}</div>`
+      body.innerHTML = st.empty && HW ? '<div class="card">Every exercise of this homework that Poortwachter can serve is done (or skipped for today). Exercises with your teacher are ticked in the list below.</div>' : st.empty ? `<div class="card">Nothing left to serve today: the book is done, the rest is skipped for today, or the exercises left need Claude while it isn't working. Choose one below${st.done ? '' : ', or swap this task'}.${st.done ? '' : '<div><button class="big" id="oswap" style="margin-top:10px">Do something else today</button></div>'}</div>`
         : `<div class="card"><p>${st.answered ? 'Ready for the next exercise.' : 'Questions come one at a time, in the book’s order, from where you left off.'}</p><button class="big warm" id="ostart">${st.answered ? 'Next exercise →' : '▶ Start'}</button></div>`;
       if ($('#ostart')) $('#ostart').onclick = (e) => guard(() => go('next'), e.target);
       if ($('#oswap')) $('#oswap').onclick = (e) => guard(async () => { const bl = await api(`/api/tasks/${t.id}/blocked`); if (!bl.blocked) throw new Error('This task can still be done.'); panelBlocked(t, bl.blocked, bl.options); }, e.target);
@@ -1297,7 +1339,7 @@ async function panelOefenen(t) {
       st = await api(`/api/tasks/${t.id}/oefenen`); render();
     }, e.target);
     $('#onotpossible').onclick = (e) => guard(async () => {
-      if (!confirm('Take this exercise out of the book? It won\'t count, and answers in it are dropped. (You can put it back in the Textbook tab.)')) return;
+      if (!confirm(HW ? 'Take this exercise out of the homework (and the book)? It won\'t count, and answers in it are dropped.' : 'Take this exercise out of the book? It won\'t count, and answers in it are dropped. (You can put it back in the Textbook tab.)')) return;
       await go('notpossible');
     }, e.target);
     $('#odidnt').onclick = (e) => guard(() => go('didntwork'), e.target);
@@ -1324,8 +1366,8 @@ async function panelOefenen(t) {
 
   $('#pg-prev').onclick = () => st.unit && showPage(st.unit, (shownPage || 1) - 1);
   $('#pg-next').onclick = () => st.unit && showPage(st.unit, (shownPage || 1) + 1);
-  $('#ofocus-go').onclick = (e) => guard(async () => { const r = await post(`/api/tasks/${t.id}/oefenen/next`, { focus: $('#ofocus').value }); set(r); unitResult = null; lastResult = null; render(); }, e.target);
-  $('#oit-go').onclick = (e) => guard(async () => {
+  if ($('#ofocus-go')) $('#ofocus-go').onclick = (e) => guard(async () => { const r = await post(`/api/tasks/${t.id}/oefenen/next`, { focus: $('#ofocus').value }); set(r); unitResult = null; lastResult = null; render(); }, e.target);
+  if ($('#oit-go')) $('#oit-go').onclick = (e) => guard(async () => {
     const units = [...$('#oit-units').selectedOptions].map((o) => o.value);
     const pages = [+$('#oit-from').value, +$('#oit-to').value || +$('#oit-from').value].filter(Boolean);
     await post(`/api/tasks/${t.id}/oefenen/italki`, { units, pages, note: $('#oit-note').value });
@@ -1893,6 +1935,7 @@ async function viewTextbook() {
             <div class="row"><input type="number" style="max-width:110px" value="${b.page_offset}" data-off="${b.id}"><button class="small ghost" data-saveoff="${b.id}">Save</button></div>
             <p class="hint">If printed page 1 is page 15 of the PDF, the offset is 14. Sets use printed page numbers.</p>
             <div class="row" style="margin-top:8px"><button class="small" data-practice="${b.id}">Practise any pages</button><button class="small danger" data-delbook="${b.id}">Remove PDF</button></div>
+            ${b.id !== active ? `<p class="small" style="margin:8px 0 0">Exercise bank for this book (for italki homework from it): <input type="file" accept=".json,application/json" data-bankfor="${b.id}" aria-label="Import an exercise bank for ${esc(b.name)}"></p>` : ''}
             <hr>
             <div class="spread"><h3 style="margin:0">Set queue</h3>${open.length ? `<button class="small danger" data-clear="${b.id}">Clear open sets</button>` : ''}</div>
             <p class="muted">"Textbook — next exercise" tasks work through these in order, one set per day${cap ? `, max ${cap} min` : ''}.</p>
@@ -1930,6 +1973,11 @@ async function viewTextbook() {
     </div>`;
   if (active) oefenenCard();
   const findBook = (id) => books.find((x) => x.id === +id);
+  $$('[data-bankfor]').forEach((inp) => (inp.onchange = () => guard(async () => {
+    const f = inp.files[0]; if (!f) return;
+    const r = await post('/api/oefenen/import', { textbook_id: +inp.dataset.bankfor, data: await f.text() });
+    toast(`Imported ${r.units} exercises (${r.questions} questions) into this book. The active book is unchanged.`);
+  })));
   $$('[data-act]').forEach((b) => (b.onclick = () => guard(async () => { await post(`/api/textbooks/${b.dataset.act}/activate`); viewTextbook(); }, b)));
   $$('[data-saveoff]').forEach((b) => (b.onclick = () => guard(async () => { await post(`/api/textbooks/${b.dataset.saveoff}/offset`, { offset: +$(`[data-off="${b.dataset.saveoff}"]`).value }); toast('Offset saved.'); }, b)));
   $$('[data-delbook]').forEach((b) => (b.onclick = () => guard(async () => { if (!confirm('Remove this PDF and its set queue from Poortwachter?')) return; await post(`/api/textbooks/${b.dataset.delbook}/delete`); viewTextbook(); }, b)));

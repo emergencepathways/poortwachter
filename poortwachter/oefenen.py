@@ -233,9 +233,11 @@ def _serveable(u, st, skipped, claude=None):
     return True
 
 
-def _next_unit(bid, skipped, focus=None):
+def _next_unit(bid, skipped, focus=None, only=None):
     st = states(bid)
     us = units(bid)
+    if only is not None:  # italki homework: only its exercises, in the book's order, no focus
+        return next((u for u in us if u["id"] in only and _serveable(u, st, skipped)), None)
     focus = focus if focus is not None else (db.get_setting("tb_focus") or {})
     if focus.get("textbook_id") == bid and focus.get("unit_id"):
         ids = [u["id"] for u in us]
@@ -308,8 +310,22 @@ def check(q, given):
 # ---------------------------------------------------------------- sessions (a textbook task)
 
 
-def target_seconds():
+def target_seconds(t=None):
+    """The textbook task's length; an italki homework task has the homework's own minutes."""
+    if t and t["params"].get("homework"):
+        return max(5, int(t["params"].get("minutes") or 20)) * 60
     return max(MIN_TARGET_MIN, int(db.get_setting("textbook_minutes") or MIN_TARGET_MIN)) * 60
+
+
+def _homework_ids(t):
+    """For an italki homework task: the exercises it may serve (the homework's, still to do). None otherwise."""
+    if not t["params"].get("homework"):
+        return None
+    from . import homework
+    try:
+        return [u["id"] for u in homework.open_units(homework.get(t["params"]["homework"]))]
+    except homework.HomeworkError:
+        return []
 
 
 def _task(task_id):
@@ -369,6 +385,10 @@ def _maybe_complete(t, prog, target):
         return False
     if db.get_setting("textbook_hardcore") and not prog.get("passed_units"):
         return False
+    if t["params"].get("homework"):
+        from . import homework
+        if homework.task_check(t):  # today's share of the homework isn't done yet
+            return False
     long = prog["seconds"] >= 2 * target
     prog["completed_at_seconds"] = prog["seconds"]
     _save(t["id"], prog)
@@ -382,6 +402,8 @@ def _maybe_bonus(t, prog, target):
     """Kept going after the task was done, to twice its time or more, with at least one more exercise: +1 hour toward
     the next free day, once per task (within the cap)."""
     from . import pto
+    if t["params"].get("homework"):  # the bonus hour is the textbook's
+        return False
     if prog.get("bonus") or t["status"] != "done" or not prog.get("units_after_done"):
         return False
     if prog.get("seconds", 0) < 2 * target:
@@ -403,7 +425,7 @@ def status(task_id, beat=False, running=True):
         raise OefenError("Only today's tasks can be worked on.")
     bid = _book_id(t["params"].get("textbook_id"))
     prog = t["progress"]
-    target = target_seconds()
+    target = target_seconds(t)
     voided = False
     if beat:
         _beat(prog, running)
@@ -427,7 +449,8 @@ def _view(t, bid, prog, target):
         "units_done": prog.get("units_done", []), "voided": prog.get("voided", 0),
         "long": prog.get("seconds", 0) >= 2 * target, "bonus_hour": bool(prog.get("bonus_hour")),
         "hardcore": bool(db.get_setting("textbook_hardcore")), "done": done,
-        "resume_choice": _resume_choice(bid) if not prog.get("started") else None,
+        "resume_choice": _resume_choice(bid) if not prog.get("started") and not t["params"].get("homework") else None,
+        "homework": _homework_view(t),
         "unit": _public_unit(u, bid) if u else None,
         "question": _public_question(u, prog.get("q", 0)) if u and prog.get("q", 0) < len(u["questions"]) else None,
         "unit_results": prog.get("results", []) if u else [],
@@ -435,6 +458,20 @@ def _view(t, bid, prog, target):
     }
     out["can_finish"] = (prog.get("seconds", 0) >= target and bool(prog.get("answered")) and not prog.get("unit"))
     return out
+
+
+def _homework_view(t):
+    if not t["params"].get("homework"):
+        return None
+    from . import homework
+    try:
+        h = homework.get(t["params"]["homework"])
+    except homework.HomeworkError:
+        return None
+    p = t["params"]
+    return {"id": h["id"], "title": h["title"], "share": p["share"], "done_today": max(0, h["done_total"] - p["start_done"]),
+            "done": h["done_total"], "total": h["total"], "due": h["due"], "left": [u["id"] for u in homework.open_units(h)],
+            "check": homework.task_check(t)}
 
 
 def _resume_choice(bid):
@@ -469,10 +506,18 @@ def next_question(task_id, skip_unit=False, focus_unit=None):
         raise OefenError("Only today's textbook task can be worked on.")
     bid = _book_id(t["params"].get("textbook_id"))
     prog = t["progress"]
+    only = _homework_ids(t)
+    if only is not None and focus_unit:
+        if focus_unit not in only:
+            raise OefenError("That exercise isn't part of this homework (or it's done).")
+        if prog.get("unit") and prog.get("answers"):
+            raise OefenError("You've started this exercise: finish it first.")
+        prog["unit"] = None
+        only, focus_unit = [focus_unit], None
     if not prog.get("started"):
         prog.update({"started": time.time(), "seconds": float(prog.get("seconds", 0)), "answered": 0,
                      "correct": 0, "total": 0, "units_done": [], "skipped": [], "passed_units": 0})
-        focus = t["params"].get("focus_unit")
+        focus = t["params"].get("focus_unit") if only is None else None
         if focus and unit(focus, bid):
             set_focus(focus, bid)
         r = db.get_setting("tb_resume") or {}
@@ -490,14 +535,14 @@ def next_question(task_id, skip_unit=False, focus_unit=None):
         prog.setdefault("skipped", []).append(prog["unit"])
         prog["unit"] = None
     if not prog.get("unit"):
-        u = _next_unit(bid, set(prog.get("skipped", [])))
+        u = _next_unit(bid, set(prog.get("skipped", [])), only=only)
         if not u:
             _save(task_id, prog)
-            return _view(t, bid, prog, target_seconds()) | {"empty": True}
+            return _view(t, bid, prog, target_seconds(t)) | {"empty": True}
         prog.update({"unit": u["id"], "q": 0, "answers": {}, "results": [], "unit_seconds": 0.0})
     prog["last_beat"] = time.time()
     _save(task_id, prog)
-    return _view(roster.task(task_id), bid, prog, target_seconds())
+    return _view(roster.task(task_id), bid, prog, target_seconds(t))
 
 
 def answer(task_id, given, extra=None):
@@ -531,7 +576,7 @@ def answer(task_id, given, extra=None):
     if prog["q"] >= len(u["questions"]):
         out["unit_result"] = _finish_unit(t, bid, u, prog)
     _beat(prog, True)
-    target = target_seconds()
+    target = target_seconds(t)
     if not _maybe_complete(t, prog, target):
         _save(task_id, prog)
     t = roster.task(task_id)
@@ -660,6 +705,8 @@ def italki(task_id, unit_ids, pages, note):
     """Did the textbook work with an italki teacher: those exercises (or pages) count as done, the task too. The book
     stays where it was; the next session asks where to continue."""
     t = _task(task_id)
+    if t["params"].get("homework"):
+        raise OefenError("This is the italki homework itself: do the exercises here.")
     if t["status"] == "done":
         raise OefenError("Already done.")
     bid = _book_id(t["params"].get("textbook_id"))

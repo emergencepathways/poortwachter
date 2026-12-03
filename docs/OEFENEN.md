@@ -30,6 +30,14 @@ in Poortwachter's database on your computer and never in this repository (`.giti
 | italki | "Did this with my italki teacher" replaces the day's textbook task, naming the exercises or pages. The book stays where it was; the next session asks whether to continue after the italki work or where you left off |
 | Focus | choose a chapter or exercise to work from (Textbook tab, inside a task, or for a coming day in Plan). The book's own progress is kept: skipped exercises stay open |
 
+## italki homework from a book
+
+Homework can be a set of exercises from any textbook's bank (Add homework → From a textbook's exercises; import a
+bank into a book that isn't active under that book in the Textbook tab). The homework task serves only those
+exercises with the same player, at the homework's own minutes, and counts once its timer has run and the day's share
+is done. Finished exercises tick themselves off in the homework and count as done in that book. Exercises with a
+partner or teacher are ticked by hand; Not possible takes one out of the homework.
+
 ## Listening and speaking
 
 - **Listening** exercises play the book's track (downloaded by you from the book's website and added per exercise in

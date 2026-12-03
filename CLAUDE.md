@@ -67,6 +67,10 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   tomorrow; new words = one more item, done once each is on an Anki note. The teacher's Google Doc (shared by link,
   read via its HTML export every 3 h) only suggests new homework (screenshots under a "homework" heading, "woord -
   meaning" lines under "vocabulary"); she confirms the number. Never commit the doc or its contents.
+  Homework can be exercises from any textbook's bank (homework.book + units, ticked = partner units by hand): the day's
+  task is then kind textbook (params.homework) serving only those units (oefenen._homework_ids), target = the
+  homework minutes, counts at timer + the share; a unit done there ticks itself (and the book's unit_state);
+  unsupported units drop out; no italki replacement, no bonus hour.
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key

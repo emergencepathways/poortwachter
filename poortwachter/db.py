@@ -536,6 +536,10 @@ def _migrate(conn):
     if "extra" not in _columns(conn, "play_rounds"):  # reserve time added to an hour, and whether it was offered
         conn.execute("ALTER TABLE play_rounds ADD COLUMN extra REAL NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE play_rounds ADD COLUMN asked INTEGER NOT NULL DEFAULT 0")
+    if "units" not in _columns(conn, "homework"):  # homework linked to exercises in a textbook's bank
+        conn.execute("ALTER TABLE homework ADD COLUMN book INTEGER")
+        conn.execute("ALTER TABLE homework ADD COLUMN units TEXT NOT NULL DEFAULT '[]'")
+        conn.execute("ALTER TABLE homework ADD COLUMN ticked TEXT NOT NULL DEFAULT '[]'")
     if "planned_min" not in _columns(conn, "rosters"):  # study minutes on the roster when the day began; a skip
         conn.execute("ALTER TABLE rosters ADD COLUMN planned_min INTEGER")
         conn.execute("ALTER TABLE rosters ADD COLUMN skipped_at REAL")

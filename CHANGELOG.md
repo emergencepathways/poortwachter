@@ -2,6 +2,18 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.23.0] - 2026-12-03
+
+### Added
+- italki homework from a textbook: when adding homework, tick exercises from any textbook's exercise bank (not only
+  the active book). Each exercise is one item. The day's homework task then serves only those exercises, one
+  question at a time, checked against that book's key, with the homework's own timer minutes; it counts once the
+  timer has run and the day's share of exercises is done. An exercise ticks itself off when it's done, also in that
+  book's own progress, so it won't come up again when the book is worked through later. Exercises with a partner
+  or teacher are ticked by hand; "Not possible" takes an exercise out of the homework. The homework task can't be
+  replaced by "Did this with my italki teacher" and doesn't earn the textbook's bonus hour.
+- Textbook tab: an exercise bank can be imported into any book, not only the active one.
+
 ## [4.22.0] - 2026-12-03
 
 ### Changed (from the Monday after updating, 7 December if updated before then; the week in progress keeps its rules)

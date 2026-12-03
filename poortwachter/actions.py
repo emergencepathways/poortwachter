@@ -333,8 +333,11 @@ def blocked(task_id):
     st = textbook.claude_status()
     if bid and oefenen.has_bank(bid):
         prog = t["progress"]
-        if prog.get("unit") or oefenen._next_unit(int(bid), set(prog.get("skipped", []))):
+        only = oefenen._homework_ids(t)
+        if prog.get("unit") or oefenen._next_unit(int(bid), set(prog.get("skipped", [])), only=only):
             return None
+        if only is not None:
+            return None  # homework: nothing left to serve here means it's done or taken out, never swapped
         if not st["ok"]:
             return "The exercises left in your book need Claude to check them, and Claude isn't working: " + st["reason"]
         return "There are no exercises left to do in your book."
