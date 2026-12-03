@@ -184,6 +184,7 @@ def create(items, due=None, title="", vocab=None, book=None, units=None):
          book if units else None, json.dumps(units or [])))
     db.log("homework", f"added: {items} exercises{f', {len(vocab)} words' if vocab else ''}, due {due}")
     check_anki(cur.lastrowid)
+    sync_days()
     return get(cur.lastrowid)
 
 
@@ -237,34 +238,116 @@ def close(hid):
     tomorrow = _add(roster.today(), 1)
     db.connect().execute("UPDATE homework SET closed = ? WHERE id = ?", (tomorrow, hid))
     db.log("homework", f"#{hid} closed from {tomorrow}")
+    sync_days()
 
 
 # ---------------------------------------------------------------- today's task
 
 
-def add_today(day):
-    """Called when today's roster is frozen: one task per open homework, with today's share."""
+REVIEW_MAX = 90       # a day's homework time can be planned up to this
+ALL_DONE = "Alles klaar! Boek een nieuwe italki-les."
+
+
+def review_queue(day=None):
+    """The homework exercises still to do, as they need to be done: the earliest-due homework first, each in its
+    book's order. [(book id, unit)], without exercises that are done, taken out, or done with the teacher."""
+    from . import oefenen
+    day = day or roster.today()
+    out = []
+    rows = db.connect().execute("SELECT * FROM homework WHERE units != '[]' AND start <= ? "
+                                "AND (closed IS NULL OR closed > ?) ORDER BY due, id", (day, day)).fetchall()
+    for h in map(_row, rows):
+        st = oefenen.states(h["book"])
+        want = set(h["units"])
+        for u in oefenen.units(h["book"]):
+            if u["id"] in want and u["mode"] not in oefenen.NOT_SERVED \
+                    and (st.get(u["id"]) or {}).get("status") not in oefenen.CLOSED \
+                    and not any(b == h["book"] and x["id"] == u["id"] for b, x in out):
+                out.append((h["book"], u))
+    return out
+
+
+def has_review(day):
+    """Whether `day` gets the italki homework task: homework from a book that has started by then, with exercises
+    left (as things stand now)."""
     from . import pto
+    return not pto.is_free(day) and bool(review_queue(day))
+
+
+def review_row(day, minutes=None, position=900):
+    s = settings()
+    m = max(int(s["minutes"]), min(int(minutes or s["minutes"]), REVIEW_MAX))
+    q = review_queue(day)
+    return {"day": day, "activity_id": None, "name": "italki huiswerk", "category": "writing", "kind": "textbook",
+            "source": "homework", "position": position, "est_min": m,
+            "params": {"homework_review": True, "minutes": m, "textbook_id": q[0][0] if q else None}}
+
+
+def _review_task(day):
+    return db.connect().execute("SELECT id, status, progress FROM tasks WHERE day = ? AND source = 'homework' "
+                                "AND kind = 'textbook'", (day,)).fetchone()
+
+
+def sync_days():
+    """After homework changes: the days ahead (not started yet) get the homework task while there are exercises
+    left, and lose it when there aren't. A day whose homework time was planned keeps that time."""
+    conn = db.connect()
+    for r in conn.execute("SELECT day FROM rosters WHERE day > ? AND frozen = 0", (roster.today(),)).fetchall():
+        t = _review_task(r["day"])
+        want = has_review(r["day"])
+        if want and not t:
+            roster._insert_task(review_row(r["day"]))
+        elif not want and t and t["status"] != "done":
+            conn.execute("DELETE FROM tasks WHERE id = ?", (t["id"],))
+
+
+def set_minutes(task_id, minutes):
+    """Plan a day's homework time: from the set minutes up to 90. Today's can only go up (today never weakens)."""
+    t = roster.task(task_id)
+    if not t or t["source"] != "homework" or not t["params"].get("homework_review"):
+        raise HomeworkError("That isn't an italki homework task.")
+    s = settings()
+    try:
+        m = int(minutes)
+    except (TypeError, ValueError):
+        raise HomeworkError("Minutes, please.") from None
+    if m < int(s["minutes"]) or m > REVIEW_MAX:
+        raise HomeworkError(f"Between {s['minutes']} and {REVIEW_MAX} minutes.")
+    today = roster.today()
+    if t["day"] < today or t["status"] == "done":
+        raise HomeworkError("That day is over.")
+    if t["day"] == today and m < t["est_min"]:
+        raise HomeworkError("Today's homework time can only go up.")
+    p = dict(t["params"], minutes=m)
+    db.connect().execute("UPDATE tasks SET est_min = ?, params = ? WHERE id = ?", (m, json.dumps(p), task_id))
+    if t["day"] > today:
+        roster.mark_edited(t["day"])
+    return roster.task(task_id)
+
+
+def add_today(day):
+    """Called when today's roster is frozen. Homework from a book: one "italki huiswerk" task (20 minutes, or what
+    was planned), only while exercises are left. Checklist homework (no exercises): a task per homework with today's
+    share."""
+    from . import pto
+    conn = db.connect()
+    t = _review_task(day)
+    if pto.is_free(day) or not review_queue(day):
+        if t and t["status"] != "done":
+            conn.execute("DELETE FROM tasks WHERE id = ?", (t["id"],))
+    elif not t:
+        roster._insert_task(review_row(day))
     if pto.is_free(day):
         return []
     s = settings()
     ids = []
     for i, h in enumerate(open_on(day)):
+        if h["units"]:
+            continue  # served by the italki huiswerk task
         n = share(h, day)
         if n <= 0:
             continue
         label = f"{n} item{'s' if n != 1 else ''}"
-        if h["units"]:
-            todo = open_units(h)
-            est = sum(u["minutes"] for u in todo[:n]) or n * int(s["min_per_item"])
-            ids.append(roster._insert_task({
-                "day": day, "activity_id": None, "name": f"italki huiswerk: {n} oefening{'en' if n != 1 else ''}"
-                                                         + (f" ({h['title']})" if h["title"] else ""),
-                "category": "writing", "kind": "textbook", "source": "homework", "position": 900 + i,
-                "est_min": max(int(s["minutes"]), est),
-                "params": {"textbook_id": h["book"], "minutes": int(s["minutes"]), "homework": h["id"], "share": n,
-                           "start_done": h["done_total"]}}))
-            continue
         ids.append(roster._insert_task({
             "day": day, "activity_id": None, "name": f"italki huiswerk: {label}"
                                                      + (f" ({h['title']})" if h["title"] else ""),
@@ -272,6 +355,48 @@ def add_today(day):
             "est_min": max(int(s["minutes"]), n * int(s["min_per_item"])),
             "params": {"minutes": int(s["minutes"]), "homework": h["id"], "share": n,
                        "start_done": h["done_total"], "url": s["doc"] or "", "site": "the homework doc"}}))
+    return ids
+
+
+def fill_after_review(t, seconds):
+    """All the homework is done before the planned time: the minutes left become reading and flashcards (mostly
+    reading; no flashcards once an Anki deck bonus came in today). Rounded to 5 minutes; under 5 nothing is added.
+    The day's study time doesn't shrink: these are required tasks."""
+    import random
+    left = int(t["params"].get("minutes") or t["est_min"]) - int(seconds // 60)
+    left = (left // 5) * 5
+    if left < 5:
+        return []
+    conn = db.connect()
+    deck_bonus = conn.execute("SELECT 1 FROM reserve_ledger WHERE day = ? AND kind = 'anki_deck' LIMIT 1",
+                              (t["day"],)).fetchone()
+    rng = random.Random(f"{t['day']}#{t['id']}")
+    reading = left if deck_bonus or left < 10 else max(5, min(left - 5, int(round(left * rng.uniform(0.6, 0.8) / 5) * 5)))
+    cards = left - reading
+    acts = {a["kind"]: a for a in roster.activities() if a["kind"] in ("bw_reading", "anki")}
+    today_tasks = roster.tasks_for(t["day"])
+    ids = []
+    if reading and "bw_reading" in acts:
+        a = acts["bw_reading"]
+        before = sum(int(x["params"].get("minutes") or 0) for x in today_tasks
+                     if x["kind"] == "bw_reading" and x["counts"])
+        ids.append(roster._insert_task({
+            "day": t["day"], "activity_id": a["id"], "name": f"Lezen in Boekenwurm: {reading} minuten extra",
+            "category": a["category"], "kind": "bw_reading", "source": "homework_fill", "position": 950,
+            "est_min": reading, "params": {"pages": 0, "minutes": before + reading, "at_level": True,
+                                           "extra": reading}}))
+    elif reading:
+        cards += reading
+    if cards and "anki" in acts:
+        a = acts["anki"]
+        before = sum(int(x["params"].get("reviews") or 0) for x in today_tasks if x["kind"] == "anki" and x["counts"])
+        ids.append(roster._insert_task({
+            "day": t["day"], "activity_id": a["id"], "name": f"Anki: {cards} minuten extra",
+            "category": a["category"], "kind": "anki", "source": "homework_fill", "position": 951,
+            "est_min": cards, "params": {**a["params"], "reviews": before + cards * 3, "extra": cards}}))
+    if ids:
+        db.log("homework", f"{t['day']}: homework done after {int(seconds // 60)} min; {left} min filled "
+                           f"({reading} reading, {cards} flashcards)")
     return ids
 
 
@@ -434,7 +559,7 @@ def view(day=None):
             book = db.connect().execute("SELECT name FROM textbooks WHERE id = ?", (h["book"],)).fetchone()
             h["book_name"] = book["name"] if book else "?"
             att = {r["unit_id"]: r for r in db.connect().execute(
-                "SELECT unit_id, correct, total FROM unit_attempts a WHERE textbook_id = ? AND ts = (SELECT MAX(ts) "
+                "SELECT unit_id, correct, total FROM unit_attempts a WHERE textbook_id = ? AND id = (SELECT MAX(id) "
                 "FROM unit_attempts b WHERE b.textbook_id = a.textbook_id AND b.unit_id = a.unit_id)", (h["book"],))}
             h["score"] = {"correct": sum(att[u]["correct"] for u in h["units"] if u in att),
                           "total": sum(att[u]["total"] for u in h["units"] if u in att)}
@@ -454,7 +579,7 @@ def view(day=None):
 # ---------------------------------------------------------------- answers: progress, corrections, the teacher's copy
 
 
-def answers(hid):
+def answers(hid, first=False):
     """Homework from a textbook: every exercise with every question and the answers given, in the book's order. The
     latest finished attempt of each exercise, or what's been answered so far in one that's open today. Each answer
     keeps its correction (verdict, the key's answer, Claude's feedback) for the app; teacher_html leaves them out."""
@@ -468,13 +593,17 @@ def answers(hid):
     open_now = {}
     for t in conn.execute("SELECT id, progress, params FROM tasks WHERE source = 'homework' AND kind = 'textbook'"):
         params, prog = json.loads(t["params"] or "{}"), json.loads(t["progress"] or "{}")
-        if params.get("homework") == hid and prog.get("unit") and prog.get("results"):
+        mine = params.get("homework") == hid or (params.get("homework_review") and prog.get("book") == h["book"])
+        if mine and prog.get("unit") in h["units"] and prog.get("results"):
             open_now[prog["unit"]] = prog["results"]
     out, answered, correct, scored = [], 0, 0, 0
     for uid in [u for u in by_id if u in h["units"]]:  # the book's order
         u = by_id[uid]
         att = conn.execute("SELECT day, correct, total, results, ts FROM unit_attempts WHERE textbook_id = ? "
-                           "AND unit_id = ? ORDER BY ts DESC LIMIT 1", (h["book"], uid)).fetchone()
+                           f"AND unit_id = ? ORDER BY ts {'ASC' if first else 'DESC'}, id {'ASC' if first else 'DESC'} LIMIT 1",
+                           (h["book"], uid)).fetchone()
+        if first and att and uid in open_now:
+            open_now.pop(uid)  # redoing a finished exercise: the teacher still sees the first answers
         given = {}
         state = (st.get(uid) or {}).get("status") or "open"
         results = json.loads(att["results"]) if att else []
@@ -511,7 +640,7 @@ def answers(hid):
 def teacher_html(hid):
     """A clean page for the teacher: every question with the answers exactly as given, no corrections or scores.
     Printable (or save as PDF), and copyable into a Google Doc."""
-    a = answers(hid)
+    a = answers(hid, first=True)  # the first answers given, even if an exercise was redone later
     h = a["homework"]
     e = html.escape
     parts = []
@@ -564,3 +693,29 @@ document.getElementById('copy').onclick = async () => {{
   }}
 }};
 </script></body></html>"""
+
+
+def history(day=None):
+    """Every homework, newest first, for the Homework tab: when it was assigned, when it's due, how far along it is,
+    and whether it's waiting, open, finished or closed."""
+    day = day or roster.today()
+    out = []
+    for r in db.connect().execute("SELECT * FROM homework ORDER BY created DESC, id DESC").fetchall():
+        h = _row(r)
+        if h["closed"] and h["closed"] <= day:
+            state = "closed"
+        elif h["left"] <= 0:
+            state = "finished"
+        elif h["start"] > day:
+            state = "waiting"
+        elif h["due"] < day:
+            state = "late"
+        else:
+            state = "open"
+        h["state"] = state
+        h["assigned"] = time.strftime("%Y-%m-%d", time.localtime(h["created"]))
+        out.append(h)
+    q = review_queue(day)
+    return {"homework": out, "queue": len(q), "all_done": not q, "message": ALL_DONE if not q else None,
+            "next": [{"book": b, "title": f"{u['section']} {u['title']}"} for b, u in q[:5]],
+            "minutes": settings()["minutes"], "max_minutes": REVIEW_MAX}

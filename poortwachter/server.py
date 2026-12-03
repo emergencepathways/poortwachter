@@ -393,6 +393,16 @@ def api_homework_answers(h, m):
     return homework.answers(int(m.group(1)))
 
 
+@route("GET", r"/api/homework/history")
+def api_homework_history(h, m):
+    return homework.history()
+
+
+@route("POST", r"/api/tasks/(\d+)/homework_minutes")
+def api_homework_minutes(h, m):
+    return roster.public_task(homework.set_minutes(int(m.group(1)), h.json().get("minutes")))
+
+
 @route("POST", r"/api/homework/(\d+)/unit")
 def api_homework_unit(h, m):
     b = h.json()

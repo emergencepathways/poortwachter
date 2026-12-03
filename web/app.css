@@ -432,4 +432,8 @@ kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bot
 .hwunits { max-height: 260px; overflow: auto; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
 .hwunits label.inline { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
 .hwscore { font-size: .78rem; color: var(--good); margin-left: 4px; }
-.hwactions a.btn { padding: 3px 10px; font-size: .85rem; }
+.hwactions a.btn, .hwtable a.btn { padding: 3px 10px; font-size: .85rem; }
+.hwline { padding: 10px 14px; }
+.hwnext { margin: 6px 0 4px; padding-left: 22px; }
+.hwtable td { vertical-align: middle; }
+.chip.err { color: var(--bad, #c0392b); } .chip.ok { color: var(--good); }

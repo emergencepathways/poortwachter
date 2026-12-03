@@ -296,6 +296,9 @@ def generate_tasks(day, rng=None):
     for j, t in enumerate(picked):
         out.append(_task_row(day, t["activity"], "random", pos, mystery=j in mystery_idx))
         pos += 1
+    from . import homework
+    if homework.has_review(day):  # italki homework from a book: 20 minutes a day while exercises are left
+        out.append(homework.review_row(day, position=900))
     return out
 
 

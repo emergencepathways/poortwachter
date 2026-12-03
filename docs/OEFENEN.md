@@ -33,10 +33,13 @@ in Poortwachter's database on your computer and never in this repository (`.giti
 ## italki homework from a book
 
 Homework can be a set of exercises from any textbook's bank (Add homework → From a textbook's exercises; import a
-bank into a book that isn't active under that book in the Textbook tab). The homework task serves only those
-exercises with the same player, at the homework's own minutes, and counts once its timer has run and the day's share
-is done. Finished exercises tick themselves off in the homework and count as done in that book. Exercises with a
-partner or teacher are ticked by hand; Not possible takes one out of the homework.
+bank into a book that isn't active under that book in the Textbook tab). Every day there's homework, the
+"italki huiswerk" task gives 20 minutes of it (Plan: up to 90), in order: the earliest-due homework first, each in
+its book's order. Finished exercises tick themselves off (also in that book) and aren't served again; you can choose
+one to do again. Finished everything early: the task counts at the minutes it took and the rest becomes reading and
+Anki. Exercises with a partner or teacher are ticked by hand; Not possible takes one out of the homework. The
+Huiswerk tab shows every homework, its answers with corrections, and a clean copy for the teacher (first answers,
+no corrections).
 
 ## Listening and speaking
 

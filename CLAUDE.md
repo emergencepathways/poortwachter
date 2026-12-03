@@ -67,12 +67,16 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   tomorrow; new words = one more item, done once each is on an Anki note. The teacher's Google Doc (shared by link,
   read via its HTML export every 3 h) only suggests new homework (screenshots under a "homework" heading, "woord -
   meaning" lines under "vocabulary"); she confirms the number. Never commit the doc or its contents.
-  Homework can be exercises from any textbook's bank (homework.book + units, ticked = partner units by hand): the day's
-  task is then kind textbook (params.homework) serving only those units (oefenen._homework_ids), target = the
-  homework minutes, counts at timer + the share; a unit done there ticks itself (and the book's unit_state);
-  unsupported units drop out; no italki replacement, no bonus hour. homework.answers (latest attempt per unit, or the open
-  task's results) feeds "My answers" (with corrections) and /files/homework/ID/teacher.html (answers as given, never
-  corrections or scores).
+  Homework can be exercises from any textbook's bank (homework.book + units, ticked = partner units by hand). Those
+  are served by one "italki huiswerk" task a day (kind textbook, params.homework_review, source homework; added by
+  generate_tasks / add_today / sync_days while homework.review_queue isn't empty): 20 min (setting), plannable up
+  to 90 (homework.set_minutes; today only up), the queue = earliest due first, book order, across books, no repeats
+  (redo by choice); counts at timer + an answer; queue empty = done at the minutes used, the rest (5-min steps) to
+  reading + Anki (homework_fill; mostly reading, all reading after an anki_deck bonus that day), "Alles klaar! Boek
+  een nieuwe italki-les."; a unit done ticks itself (and the book's unit_state); unsupported units drop out; no
+  italki replacement, no bonus hour, never swapped. Huiswerk tab (web/app.js viewHuiswerk, homework.history). homework.answers (latest attempt per unit, or the open
+  task's results) feeds "My answers" (with corrections); /files/homework/ID/teacher.html uses the first attempt
+  (answers as given, never corrections or scores).
   Garmin (fitness.py, official Personal API, her key): keep only start time, type, minutes, km, intensity minutes.
   Weekly goal per calendar week of study days (changes from next Monday): a short week leaves minutes owed and Steam
   locked until made up (they don't count for the new week); an unchecked ended week locks too; emergency key

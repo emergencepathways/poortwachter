@@ -329,15 +329,16 @@ def blocked(task_id):
     t = roster.task(task_id)
     if not t or t["kind"] != "textbook" or t["status"] == "done":
         return None
+    if oefenen._is_homework(t):
+        return None
     bid = t["params"].get("textbook_id") or db.get_setting("active_textbook")
     st = textbook.claude_status()
     if bid and oefenen.has_bank(bid):
         prog = t["progress"]
-        only = oefenen._homework_ids(t)
-        if prog.get("unit") or oefenen._next_unit(int(bid), set(prog.get("skipped", [])), only=only):
+        if oefenen._is_homework(t):
+            return None  # homework: nothing left means it's done (or taken out), never swapped
+        if prog.get("unit") or oefenen._next_unit(int(bid), set(prog.get("skipped", []))):
             return None
-        if only is not None:
-            return None  # homework: nothing left to serve here means it's done or taken out, never swapped
         if not st["ok"]:
             return "The exercises left in your book need Claude to check them, and Claude isn't working: " + st["reason"]
         return "There are no exercises left to do in your book."

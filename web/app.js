@@ -78,7 +78,7 @@ function kindSummary(t) {
     case 'timer': return `${p.minutes} min timer${p.homework ? ` + ${p.share} homework item${p.share === 1 ? '' : 's'} ticked off` : ''}${p.note_words ? ` + ${p.note_words}-word note` : ''}${p.screenshot === 'required' ? ' + screenshot' : p.screenshot === 'optional' ? ' (screenshot optional)' : ''}`;
     case 'note': return `${p.min_words}+ words in Dutch${p.prompt_set === 'diary' ? ' · diary prompt' : ''}`;
     case 'recording': { const s = p.min_seconds || 60; return `Record ${s < 60 ? s + ' s' : Math.round(s / 60 * 10) / 10 + ' min'}`; }
-    case 'textbook': return 'Oefenen: one question at a time';
+    case 'textbook': return p.homework_review ? `${p.minutes} min of your italki homework, in order` : 'Oefenen: one question at a time';
     case 'honor': return t.source === 'event' ? `Session${p.place ? ' · ' + p.place : ''}. Tick it off afterwards` : 'Honour check-off';
     default: return '';
   }
@@ -228,7 +228,7 @@ async function viewBeweging() {
 
 // ------------------------------------------------------------------ routing
 
-const VIEWS = { today: viewToday, beweging: viewBeweging, plan: () => viewPlan(), tomorrow: () => viewPlan(), textbook: viewTextbook, library: viewLibrary, history: viewHistory, settings: viewSettings };
+const VIEWS = { today: viewToday, beweging: viewBeweging, huiswerk: viewHuiswerk, plan: () => viewPlan(), tomorrow: () => viewPlan(), textbook: viewTextbook, library: viewLibrary, history: viewHistory, settings: viewSettings };
 
 async function route() {
   const [name, query] = (location.hash.slice(1) || 'today').split('?');
@@ -307,7 +307,7 @@ async function viewToday() {
     ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
     ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
     ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
-    ${homeworkCard(S.state.homework)}
+    ${homeworkLine(S.state.homework)}
     ${gateCard(P, gating)}
     <div class="section-title"><h2>Study before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
     ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">No study planned today.</div>'}
@@ -371,6 +371,45 @@ function hwItem(h, { compact = false } = {}) {
       <a class="btn ghost small" href="/files/homework/${h.id}/teacher.html" target="_blank" rel="noopener">📄 For my teacher</a></div>` : ''}
     ${compact ? '' : `<div class="row hwactions"><label class="small muted">Due <input type="date" data-hw-due="${h.id}" value="${h.due}" min="${h.start > S.state.today.day ? h.start : S.state.today.day}"></label><button class="ghost small" data-hw-close="${h.id}" title="Done in class, or dropped: nothing more is asked from tomorrow (today's task stays)">Close from tomorrow</button></div>`}</div>`;
 }
+function hwRefresh() { return S.view === 'huiswerk' ? viewHuiswerk() : S.view === 'today' ? viewToday() : null; }
+
+// Today: one line about the homework; the rest is in the Huiswerk tab.
+function homeworkLine(H) {
+  if (!H || (!H.homework.length && !H.suggestion)) return '';
+  const open = H.homework.filter((h) => h.left > 0);
+  const left = open.reduce((n, h) => n + h.left, 0);
+  const next = open.map((h) => h.due).sort()[0];
+  return `<div class="card hwline row" style="justify-content:space-between"><span>📝 <b>italki huiswerk</b> · ${left ? `${left} item${left === 1 ? '' : 's'} left${next ? ` · next due ${esc(fmtDate(next))}` : ''}` : 'all done'}${H.suggestion ? ' · <b>something new in the doc</b>' : ''}</span><a href="#huiswerk">Huiswerk →</a></div>`;
+}
+
+const HW_STATE = { open: ['open', ''], waiting: ['starts tomorrow', ''], late: ['past due', 'err'], finished: ['finished', 'ok'], closed: ['closed', 'muted'] };
+async function viewHuiswerk() {
+  await loadState();
+  const [Hh] = await Promise.all([api('/api/homework/history')]);
+  const card = homeworkCard(S.state.homework);
+  const done = Hh.homework.filter((h) => ['finished', 'closed'].includes(h.state));
+  $('#view').innerHTML = `
+    <div class="section-title"><h1>Huiswerk</h1><span class="muted">your italki homework: what's assigned, when it's due, your answers</span></div>
+    <div class="card ${Hh.all_done ? 'ok-card' : ''}">
+      ${Hh.all_done ? `<h2 style="margin:0" lang="nl">✓ ${esc(Hh.message)}</h2><p class="muted" style="margin:4px 0 0">No exercises from a book are waiting. Homework from the doc's checklist is below.</p>`
+        : `<h2 style="margin:0">Next up · ${Hh.queue} exercise${Hh.queue === 1 ? '' : 's'} left</h2>
+           <ol class="hwnext">${Hh.next.map((n) => `<li>${esc(n.title)}</li>`).join('')}</ol>
+           <p class="hint">Every day there's homework, the italki huiswerk task gives you ${Hh.minutes} minutes of it (plan more in Plan, up to ${Hh.max_minutes}). Finish it all early and the minutes left become reading and flashcards.</p>`}
+    </div>
+    ${card}
+    <div class="card"><h2>All homework</h2>
+      ${Hh.homework.length ? `<table class="oef-table hwtable"><thead><tr><th>Assigned</th><th>Homework</th><th>Due</th><th>Progress</th><th></th></tr></thead><tbody>
+        ${Hh.homework.map((h) => `<tr><td>${esc(fmtDate(h.assigned))}</td>
+          <td><b>${esc(h.title || 'Homework')}</b>${h.units && h.units.length ? '' : ' <span class="muted">(checklist)</span>'}</td>
+          <td>${esc(fmtDate(h.due))}</td>
+          <td>${h.done_total}/${h.total} <span class="chip ${HW_STATE[h.state][1]}">${HW_STATE[h.state][0]}</span></td>
+          <td class="row" style="gap:6px;justify-content:flex-end">${h.units && h.units.length ? `<button class="ghost small" data-hw-answers="${h.id}">📋 Answers &amp; corrections</button><a class="btn ghost small" href="/files/homework/${h.id}/teacher.html" target="_blank" rel="noopener">📄 For my teacher (PDF)</a>` : ''}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="muted">No homework yet. Add it above, or from your teacher\'s doc.</p>'}
+      ${done.length ? `<p class="hint">${done.length} finished or closed. Their answers and the teacher's copy stay here.</p>` : ''}
+    </div>`;
+  wireHomework();
+}
+
 function homeworkCard(H) {
   if (!H) return '';
   const sg = H.suggestion;
@@ -410,12 +449,12 @@ function hwForm(pre = {}) {
   };
   $('#hwf-save').onclick = (e) => guard(async () => {
     const H2 = await post('/api/homework', { book: units().length ? +$('#hwf-book').value : null, units: units(), items: +$('#hwf-items').value || 0, due: $('#hwf-due').value, title: $('#hwf-title').value, vocab: $('#hwf-vocab').value, from_doc: !!pre.fromDoc });
-    S.state.homework = H2; toast('Homework added: it starts tomorrow.'); viewToday();
+    S.state.homework = H2; toast('Homework added: it starts tomorrow.'); hwRefresh();
   }, e.target);
 }
 async function hwAction(fn) {
   try { const H = await fn(); if (S.state) S.state.homework = H; $$('.hw-list').forEach((el) => { el.innerHTML = H.homework.filter((h) => !el.dataset.only || +el.dataset.only === h.id).map((h) => hwItem(h, { compact: !!el.dataset.only })).join(''); }); }
-  catch (e) { toast(e.message, true); if (S.view === 'today') viewToday(); }
+  catch (e) { toast(e.message, true); hwRefresh(); }
 }
 document.addEventListener('change', (e) => {
   const t = e.target;
@@ -453,8 +492,8 @@ function wireHomework() {
   const H = S.state.homework;
   if (!H) return;
   if ($('#hw-add')) $('#hw-add').onclick = () => hwForm();
-  if ($('#hw-check')) $('#hw-check').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/check_doc'); if (!S.state.homework.suggestion) toast('Nothing new in the doc.'); viewToday(); }, e.target);
-  if ($('#hw-dismiss')) $('#hw-dismiss').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/dismiss'); viewToday(); }, e.target);
+  if ($('#hw-check')) $('#hw-check').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/check_doc'); if (!S.state.homework.suggestion) toast('Nothing new in the doc.'); hwRefresh(); }, e.target);
+  if ($('#hw-dismiss')) $('#hw-dismiss').onclick = (e) => guard(async () => { S.state.homework = await post('/api/homework/dismiss'); hwRefresh(); }, e.target);
   if ($('#hw-from-doc')) $('#hw-from-doc').onclick = () => hwForm({ items: H.suggestion.new_images, vocab: H.suggestion.new_vocab, due: H.suggestion.due, fromDoc: true });
 }
 
@@ -1163,6 +1202,14 @@ async function panelOefenen(t) {
   const overview = HW ? { units: [] } : await api('/api/oefenen');
   const hwRow = () => (S.state?.homework?.homework || []).find((h) => h.id === HW.id);
   const hwBox = () => {
+    if (HW.review) {
+      const ch = HW.choices || [];
+      return `<div class="card" style="margin-top:18px"><h3 style="margin-top:0">📝 Your homework · ${HW.left} exercise${HW.left === 1 ? '' : 's'} left</h3>
+        ${HW.message ? `<p class="ok" lang="nl"><b>${esc(HW.message)}</b>${HW.filled ? ' The minutes left are now reading and flashcards on today\'s list.' : ''}</p>` : ''}
+        ${ch.map((x) => `<div class="row" style="justify-content:space-between"><span>${x.done ? '✓' : '○'} ${esc(x.title)}</span><button class="small ghost" data-hwgo="${esc(x.key)}">${x.done ? 'Do again' : 'Do this one'}</button></div>`).join('')}
+        <p class="hint">Exercises come in order (the earliest due first) and aren't repeated; you can go back to a finished one. The teacher's copy keeps your first answers.</p>
+        <a class="btn ghost small" href="#huiswerk" onclick="closePanel(true)">Huiswerk tab →</a></div>`;
+    }
     const h = hwRow();
     const list = h && h.unit_list ? h.unit_list.map((x) => x.manual
       ? `<label class="inline"><input type="checkbox" data-hwu="${esc(x.id)}" ${x.done ? 'checked' : ''}> ${esc(x.title)} <span class="hint">(with your teacher: tick it yourself)</span></label>`
@@ -1216,7 +1263,11 @@ async function panelOefenen(t) {
   };
   const banner = () => {
     const b = [];
-    if (HW) {
+    if (HW && HW.review) {
+      if (st.done && HW.all_done) b.push(`<div class="card ok-card"><b lang="nl">✓ ${esc(HW.message || 'Alles klaar!')}</b> Done in ${Math.round(secs / 60)} min.</div>`);
+      else if (st.done) b.push('<div class="card ok-card"><b>✓ Today\'s homework time is done.</b> Keep going if you like: the rest comes on the next days.</div>');
+      else if (secs >= st.target && st.unit) b.push('<div class="card">⏱ Time\'s up: finish this exercise and the task counts.</div>');
+    } else if (HW) {
       if (st.done) b.push('<div class="card ok-card"><b>✓ Today\'s homework is done.</b> Keep going if you like: every exercise you do now asks less on the coming days.</div>');
       else if (secs >= st.target && HW.check && !st.unit) b.push(`<div class="card">⏱ Time's up. ${esc(HW.check)}</div>`);
     } else if (st.done) {
@@ -1308,7 +1359,7 @@ async function panelOefenen(t) {
   function render() {
     const body = $('#obody');
     draw(); banner();
-    if (HW) { Object.assign(HW, st.homework || {}); api('/api/homework').then((H) => { if (S.state) S.state.homework = H; drawHw(); }).catch(() => drawHw()); }
+    if (HW) { Object.assign(HW, st.homework || {}); if (HW.review) { drawHw(); } else api('/api/homework').then((H) => { if (S.state) S.state.homework = H; drawHw(); }).catch(() => drawHw()); }
     if (st.resume_choice) {
       const rc = st.resume_choice;
       body.innerHTML = `<div class="card"><p><b>Where do you want to continue?</b></p>
@@ -1319,11 +1370,12 @@ async function panelOefenen(t) {
     }
     if (unitResult) {
       body.innerHTML = unitResultHtml(unitResult);
-      $('#onext').onclick = (e) => guard(() => go('next'), e.target);
+      if (HW && HW.review && HW.all_done) $('#onext').remove();
+      else $('#onext').onclick = (e) => guard(() => go('next'), e.target);
       return;
     }
     if (!st.unit) {
-      body.innerHTML = st.empty && HW ? '<div class="card">Every exercise of this homework that Poortwachter can serve is done (or skipped for today). Exercises with your teacher are ticked in the list below.</div>' : st.empty ? `<div class="card">Nothing left to serve today: the book is done, the rest is skipped for today, or the exercises left need Claude while it isn't working. Choose one below${st.done ? '' : ', or swap this task'}.${st.done ? '' : '<div><button class="big" id="oswap" style="margin-top:10px">Do something else today</button></div>'}</div>`
+      body.innerHTML = st.empty && HW && HW.review ? `<div class="card ok-card"><b lang="nl">${esc(HW.message || 'Alles klaar! Boek een nieuwe italki-les.')}</b></div>` : st.empty && HW ? '<div class="card">Every exercise of this homework that Poortwachter can serve is done (or skipped for today). Exercises with your teacher are ticked in the list below.</div>' : st.empty ? `<div class="card">Nothing left to serve today: the book is done, the rest is skipped for today, or the exercises left need Claude while it isn't working. Choose one below${st.done ? '' : ', or swap this task'}.${st.done ? '' : '<div><button class="big" id="oswap" style="margin-top:10px">Do something else today</button></div>'}</div>`
         : `<div class="card"><p>${st.answered ? 'Ready for the next exercise.' : 'Questions come one at a time, in the book’s order, from where you left off.'}</p><button class="big warm" id="ostart">${st.answered ? 'Next exercise →' : '▶ Start'}</button></div>`;
       if ($('#ostart')) $('#ostart').onclick = (e) => guard(() => go('next'), e.target);
       if ($('#oswap')) $('#oswap').onclick = (e) => guard(async () => { const bl = await api(`/api/tasks/${t.id}/blocked`); if (!bl.blocked) throw new Error('This task can still be done.'); panelBlocked(t, bl.blocked, bl.options); }, e.target);
@@ -1542,7 +1594,9 @@ async function viewPlan(selected) {
     return `<div class="plan-row" style="${catVar(t.category)}">
       <div><div class="name">${isSession ? '📅 ' : ''}${mystery ? '❓ Mystery task' : esc(t.name)}${isSession && t.time ? ` <span class="muted" style="font-weight:500">${esc(t.time)}</span>` : ''}</div>
         <div class="muted" style="font-size:.85rem">${mystery ? 'Hidden until you start it' : isSession ? `Session${p.place ? ' · ' + esc(p.place) : ''}` : esc(CAT_LABEL[t.category]) + ' · ' + esc(kindSummary(t))} · ~${fmtMin(t.est_min)}${t.source === 'core' ? ' · core' : ''}${!t.counts ? ' · not required (free day)' : ''}</div>
-      ${t.kind === 'textbook' && oefUnits.length && D.editable ? `<div class="row" style="margin-top:4px"><label class="small muted" for="pf-${t.id}">Focus</label>
+      ${p.homework_review && t.status !== 'done' ? `<div class="row" style="margin-top:4px"><label class="small muted" for="pm-${t.id}">Homework time</label>
+        <input type="number" class="small" id="pm-${t.id}" data-hwmin="${t.id}" min="${D.day === S.state?.today?.day ? t.est_min : 20}" max="90" step="5" value="${t.est_min}" style="max-width:90px"> <span class="small muted">min (up to 90)</span></div>` : ''}
+      ${t.kind === 'textbook' && !p.homework_review && oefUnits.length && D.editable ? `<div class="row" style="margin-top:4px"><label class="small muted" for="pf-${t.id}">Focus</label>
         <select class="small" id="pf-${t.id}" data-pfocus="${t.id}"><option value="">Where the book is</option>${oefUnits.map((u) => `<option value="${esc(u.id)}" ${p.focus_unit === u.id ? 'selected' : ''}>${esc(`H${u.chapter} · ${u.section} ${u.title}`)}</option>`).join('')}</select></div>` : ''}</div>
       <div class="tools">
         ${isSession ? `<button class="small ghost" data-skip="${t.event_id}" title="Not happening this time">Skip this one</button>` : `
@@ -1614,6 +1668,7 @@ async function viewPlan(selected) {
     </div>`;
   const again = () => viewPlan(day);
   $$('[data-day]').forEach((b) => (b.onclick = () => viewPlan(b.dataset.day)));
+  $$('[data-hwmin]').forEach((inp) => (inp.onchange = () => guard(async () => { await post(`/api/tasks/${inp.dataset.hwmin}/homework_minutes`, { minutes: +inp.value }); toast(`Homework time: ${inp.value} minutes that day.`); })));
   $$('[data-pfocus]').forEach((sel) => (sel.onchange = () => guard(async () => { await post(`/api/tasks/${sel.dataset.pfocus}/focus`, { unit_id: sel.value || null }); toast(sel.value ? 'That day starts at this exercise.' : 'That day follows the book.'); })));
   $$('[data-swap]').forEach((b) => (b.onclick = () => guard(async () => { await post(`/api/tasks/${b.dataset.swap}/swap`); again(); }, b)));
   $$('[data-myst]').forEach((b) => (b.onclick = () => guard(async () => { await post(`/api/tasks/${b.dataset.myst}/mystify`); again(); }, b)));

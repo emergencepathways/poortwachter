@@ -2,6 +2,24 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.25.0] - 2026-12-03
+
+### Changed
+- italki homework from a book is now one study task, "italki huiswerk": 20 minutes on every day there's homework
+  (plan a day's time in Plan, up to 90; today's can only go up). It works through the assigned exercises in order,
+  the earliest-due homework first and each in its book's order, across books, including your own sentences
+  (checked by Claude). Finished exercises aren't served again; you can choose one to do again. It replaces the
+  daily share task for homework from a book (checklist homework from the doc works as before).
+- Done with all of it before the time is up: the task counts, the timer stops at the minutes it took, and the
+  minutes left (rounded down to 5) become reading in Boekenwurm and Anki, mostly reading, and only reading once an
+  Anki deck bonus came in that day. With nothing left it says: "Alles klaar! Boek een nieuwe italki-les."
+- The teacher's copy uses the first answers to each exercise, so redoing one after seeing the corrections doesn't
+  change what the teacher sees. "My answers" shows the latest.
+
+### Added
+- Huiswerk tab: what's next, every homework with the day it was assigned, its due date and progress, its answers
+  and corrections, and the clean copy for the teacher (print or save as PDF). Today shows a one-line summary.
+
 ## [4.24.0] - 2026-12-03
 
 ### Added
