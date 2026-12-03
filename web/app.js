@@ -2161,12 +2161,14 @@ async function viewSettings() {
       $('#wow-list').innerHTML = '<span class="err">No World of Warcraft install found under Steam.</span> Add its folder below (the one that holds <code>_forever_</code>).';
       return;
     }
-    $('#wow-list').innerHTML = `<table class="oef-table"><tbody>${w.installs.map((i) => `<tr>
-      <td><b>${esc(i.flavor)}</b><br><small class="muted" style="word-break:break-all">${esc(i.path)}</small></td>
-      <td>${i.installed ? (i.installed === w.source_version ? `<span class="ok">✓ addon ${esc(i.installed)}</span>` : `addon ${esc(i.installed)} <small class="muted">(updates itself to ${esc(w.source_version)})</small>`) : '<span class="muted">not installed</span>'}</td>
-      <td style="white-space:nowrap">${i.installed ? `<button class="ghost small" data-wow-rm="${esc(i.path)}">Remove</button>` : `<button class="small" data-wow-add="${esc(i.path)}">Install</button>`}</td></tr>`).join('')}</tbody></table>
+    const shortPath = (p) => { const i = p.indexOf('World of Warcraft'); return i >= 0 ? '…/' + p.slice(i) : p; };
+    $('#wow-list').innerHTML = `${w.installs.map((i) => `<div class="wow-install" style="border-top:1px solid var(--line, #333);padding:8px 0;min-width:0">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="text-transform:capitalize">WoW ${esc(i.flavor)}</b>
+        ${i.installed ? (i.installed === w.source_version ? `<span class="ok">✓ addon ${esc(i.installed)} installed</span>` : `<span>addon ${esc(i.installed)} <small class="muted">(updates itself to ${esc(w.source_version)})</small></span>`) : '<span class="muted">not installed yet</span>'}
+        <span style="margin-left:auto">${i.installed ? `<button class="ghost small" data-wow-rm="${esc(i.path)}">Remove</button>` : `<button class="small" data-wow-add="${esc(i.path)}">Install</button>`}</span></div>
+      <small class="muted" title="${esc(i.path)}" style="display:block;overflow-wrap:anywhere;word-break:break-all">${esc(shortPath(i.path))}</small></div>`).join('')}
       <p class="hint">After installing, start WoW (or type <code>/reload</code>) and tick "Poortwachter" under AddOns on the character screen if it isn't already.</p>`;
-    $$('[data-wow-add]').forEach((b) => { b.onclick = (e) => guard(async () => { drawWow(await post('/api/wow/install', { path: b.dataset.wowAdd })); toast('Installed.'); }, e.target); });
+    $$('[data-wow-add]').forEach((b) => { b.onclick = (e) => guard(async () => { drawWow(await post('/api/wow/install', { path: b.dataset.wowAdd })); toast('Installed. Start WoW, or type /reload if it\'s already open.'); }, e.target); });
     $$('[data-wow-rm]').forEach((b) => { b.onclick = (e) => guard(async () => { if (!confirm('Remove the Poortwachter addon from this WoW folder?')) return; drawWow(await post('/api/wow/remove', { path: b.dataset.wowRm })); }, e.target); });
   };
   api('/api/wow').then(drawWow).catch((err) => { $('#wow-list').textContent = err.message; });

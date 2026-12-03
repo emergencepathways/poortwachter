@@ -2,6 +2,13 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.21.1] - 2026-12-03
+
+### Fixed
+- Settings → World of Warcraft: the long WoW folder path pushed the Install button off the card, under the next
+  column, so clicking it did nothing. Each install is now its own row with the button beside its name and a short
+  path underneath (the full path shows on hover).
+
 ## [4.21.0] - 2026-12-02
 
 ### Added
