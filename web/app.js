@@ -438,13 +438,14 @@ function activityCard(F) {
   const plan = g.on && F.remaining > 0;
   const bars = F.per_day.map((d, i) => {
     const icons = [...new Set(d.types || [])].map((t) => `<span title="${esc(actName(t))}">${actIcon(t)}</span>`).join('');
-    const tip = `${d.day}: ${d.minutes} min${d.types && d.types.length ? ' (' + d.types.map(actName).join(', ') + ')' : ''}${d.paid ? `, ${d.paid} made up last week` : ''}${g.on && !d.future ? `, ${d.counted} counted` : ''}${d.projected ? ` · plan: about ${d.projected} min` : ''}${d.rest_planned ? ' · rest day planned' : ''}${plan && (d.can_rest || d.rest_planned) ? ` · click to ${d.rest_planned ? 'unplan the rest day' : 'plan a rest day'}` : ''}`;
+    const capTip = F.long_cap != null && g.on && !d.future ? ` · counts up to ${d.cap}${d.long ? ' (long day)' : ''}: ${d.counted} counted${d.free ? `, ${d.free} toward play` : ''}` : '';
+    const tip = `${d.day}: ${d.minutes} min${capTip}${d.types && d.types.length ? ' (' + d.types.map(actName).join(', ') + ')' : ''}${d.paid ? `, ${d.paid} made up last week` : ''}${g.on && !d.future ? `, ${d.counted} counted` : ''}${d.projected ? ` · plan: about ${d.projected} min` : ''}${d.rest_planned ? ' · rest day planned' : ''}${plan && (d.can_rest || d.rest_planned) ? ` · click to ${d.rest_planned ? 'unplan the rest day' : 'plan a rest day'}` : ''}`;
     const click = plan && (d.can_rest || d.rest_planned) ? ` data-rest-day="${d.day}" data-rest="${d.rest_planned ? 0 : 1}" role="button" tabindex="0"` : '';
     const body = d.rest_planned ? '<i class="rest">🛌</i>'
       : d.projected && !d.minutes ? `<i class="proj" style="height:${pct(d.projected)}%"></i>`
       : `<i style="height:${pct(d.minutes)}%">${d.paid ? `<u style="height:${Math.round((d.paid / Math.max(d.minutes, 1)) * 100)}%"></u>` : ''}</i>`;
     return `<div class="fbar ${d.day === today ? 'today' : ''} ${d.future ? 'future' : ''} ${click ? 'plannable' : ''}" title="${esc(tip)}"${click}>
-      <em class="ficons">${icons}</em>${body}<span>${days[i]}</span><b>${d.rest_planned ? 'rest' : d.minutes ? d.minutes : d.projected ? `~${d.projected}` : d.future ? '' : 0}</b></div>`;
+      <em class="ficons">${d.long ? '<span class="flong" title="Long day: counts up to ' + F.long_cap + '">⭐</span>' : ''}${icons}</em>${body}<span>${days[i]}</span><b>${d.rest_planned ? 'rest' : d.minutes ? d.minutes : d.projected ? `~${d.projected}` : d.future ? '' : 0}</b></div>`;
   }).join('');
   const dayName = (day) => WDAY[(new Date(day + 'T12:00').getDay() + 6) % 7];
   const rest = F.rest_taken ? `You've had your rest day (${dayName(F.rest_day)}).` : F.assumed_rest ? 'One of these days is still your rest day.' : 'No room left for a rest day this week.';
@@ -454,7 +455,7 @@ function activityCard(F) {
   if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Beweging → Garmin.</p>`;
   else if (F.remaining <= 0) line = `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
   else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. ${n ? `About <b>${F.need_per_day} min a day</b> for the ${n} workout day${n === 1 ? '' : 's'} left${F.today_done ? ' after today' : ''}.` : 'No workout days left in the plan.'} ${rest}${planned}</p>
-    <p class="muted">At most ${g.daily_cap} minutes count per day, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}${F.today_done ? '; a second workout today simply lowers what the other days need' : ''}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
+    <p class="muted">At most ${g.daily_cap} minutes count per day${F.long_cap ? `, one long day up to ${F.long_cap}` : ''}, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}${F.today_done ? '; a second workout today simply lowers what the other days need' : ''}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
   const warn = !F.reachable && g.on && F.remaining > 0 ? `<div class="card err" style="margin:8px 0 0">With at most ${g.daily_cap} minutes a day, ${g.minutes} is out of reach this week. Do what you can: the rest will be owed next week.</div>`
     : F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: Sunday can only count ${g.daily_cap}.</div>` : '';
   const L = S.state.lock.fitness;
@@ -467,16 +468,30 @@ function activityCard(F) {
   return `<div class="card activity">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Beweging →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
     ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
+    ${longPicker(F)}
     <div class="fchart"><div class="fbars-wrap"><div class="fbars">${bars}</div>${plan && F.need_per_day ? '<p class="hint fleg"><i class="proj"></i> about what each day ahead needs</p>' : ''}</div>${planner}</div>${line}${warn}${owed}
     <div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div>${sync}</div>`;
 }
 
-// Planning a rest day (a bar on the chart or a box beside it): saved for the week, redraws the card in place.
-async function toggleRest(el) {
+// The long day (one day a week counts up to long_cap): auto = the longest workout, or a day picked here, or none.
+function longPicker(F) {
+  if (!F.long_cap || !F.goal.on) return '';
+  const days = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+  const auto = F.long_choice === 'auto' && F.long_day ? ` (now ${WDAY[(new Date(F.long_day + 'T12:00').getDay() + 6) % 7]})` : '';
+  const opts = [['auto', `Auto: the longest workout${auto}`], ['none', 'No long day this week'],
+    ...F.per_day.map((d, i) => [d.day, `${WDAY[i]} ${+d.day.slice(8)}${d.minutes ? ` · ${d.minutes} min` : ''}`])];
+  const earned = F.rewards_from_free && F.week_reward != null ? ` Play earned this week: <b>${F.week_reward} min</b> (from minutes that don't count toward the goal).` : '';
+  return `<div class="row flongrow"><label for="long-day">⭐ Long day (up to ${F.long_cap})</label>
+    <select id="long-day" data-long-day>${opts.map(([v, l]) => `<option value="${v}" ${F.long_choice === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+    <p class="hint" style="margin-top:2px">Counting more on the long day builds the goal faster; minutes past a day's cap earn play instead.${earned}</p>`;
+}
+
+// Redraw the activity card in place after a change (keeps the weather that's already loaded).
+async function redrawActivity(el, call) {
   const card = el.closest('.card.activity');
   const wx = card && card.querySelector('#wx') ? card.querySelector('#wx').innerHTML : '';
   try {
-    const F = await post('/api/fitness/rest', { day: el.dataset.restDay, rest: el.dataset.rest === '1' });
+    const F = await call();
     if (S.state) S.state.fitness = F;
     if (card) {
       card.outerHTML = activityCard(F);
@@ -487,6 +502,9 @@ async function toggleRest(el) {
     if (el.type === 'checkbox') el.checked = !el.checked;
   }
 }
+// Planning a rest day (a bar on the chart or a box beside it): saved for the week.
+function toggleRest(el) { return redrawActivity(el, () => post('/api/fitness/rest', { day: el.dataset.restDay, rest: el.dataset.rest === '1' })); }
+document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('select[data-long-day]')) redrawActivity(e.target, () => post('/api/fitness/long_day', { choice: e.target.value })); });
 document.addEventListener('click', (e) => {
   const el = e.target.closest && e.target.closest('[data-rest-day]');
   if (el && el.tagName !== 'INPUT') toggleRest(el);
@@ -511,13 +529,23 @@ async function loadWeather() {
 // -- the fitness plan: summary, and the walkthrough (first setup and any change later)
 function goalSummary(G, R) {
   const t = G.this_week; const n = G.next_week;
-  const desc = (g) => (g.on ? `<b>${g.minutes} min</b> over <b>${g.days} workout days</b> (at most ${g.daily_cap} a day)` : '<b>no goal</b>');
-  return `<p class="hint">This week: ${desc(t)} · from ${esc(fmtDate(G.from))}: ${desc(n)}.${n.on && n.lock ? ` A missed week starts over: ${n.minutes} minutes over at least ${n.days} days before Steam opens, whatever the study, plus ${G.penalty_tasks} extra study tasks of ${G.penalty_min} minutes the next day.` : ''} Play time for activity (into your reserve): ${R.tomorrow.on ? `${R.tomorrow.ratio} per minute, up to ${R.tomorrow.cap} a day` : 'off'}.</p>`;
+  const desc = (g) => (g.on ? `<b>${g.minutes} min</b> over <b>${g.days} workout days</b> (at most ${g.daily_cap} a day${g.long_cap ? `, one long day up to ${g.long_cap}` : ''})` : '<b>no goal</b>');
+  return `<p class="hint">This week: ${desc(t)} · from ${esc(fmtDate(G.from))}: ${desc(n)}.${n.on && n.lock ? ` A missed week starts over: ${n.minutes} minutes over at least ${n.days} days before Steam opens, whatever the study, plus ${G.penalty_tasks} extra study tasks of ${G.penalty_min} minutes the next day.` : ''} Play time for activity (into your reserve): ${R.tomorrow.on ? `${R.tomorrow.ratio} per minute${n.long_cap != null ? ' that doesn\'t count toward the goal' : ''}, up to ${R.tomorrow.cap} a day` : 'off'}.</p>`;
+}
+
+// The daily cap and the long day, as the server works them out (fitness._clean_goal).
+function capText(minutes, days, longCap) {
+  const d = Math.min(7, Math.max(2, +days || 3));
+  const cap = Math.ceil((+minutes || 150) / d);
+  const maxLong = (+minutes || 150) - (d - 2) * cap - 1;
+  const lc = +longCap > cap ? Math.min(+longCap, maxLong) : 0;
+  return `At most <b>${cap} minutes</b> count per day${lc > cap ? `, and on one <b>long day</b> up to <b>${lc}</b>` : ''}, so the week takes at least ${d} days. It can never be done in one day.${+longCap > maxLong && maxLong > cap ? ` (The long day can count at most ${maxLong}: more would let ${minutes} be done in fewer days.)` : ''}${+longCap && +longCap <= cap ? ` (A long day has to be more than ${cap}: none for now.)` : ''}`;
 }
 
 function fitnessSetup() {
   const g = { ...S.settings.fitness_goal.next_week };
   if (!S.settings.fitness_goal.set_up) Object.assign(g, { on: true, minutes: 150, days: 3, lock: true });
+  if (g.long_cap == null) g.long_cap = 90;
   const r = { ...S.settings.fitness_rewards.tomorrow };
   const w = S.settings.weather;
   const keySet = S.settings.garmin_key_set;
@@ -531,16 +559,18 @@ function fitnessSetup() {
       `<label class="inline"><input type="checkbox" id="fs-on" ${g.on ? 'checked' : ''}> A weekly activity goal</label>
        <label for="fs-min">Minutes a week (Monday to Sunday)</label><input type="number" id="fs-min" min="10" max="2000" step="10" value="${g.minutes}" style="max-width:120px">
        <label for="fs-days">Workout days a week</label><input type="number" id="fs-days" min="2" max="7" value="${g.days}" style="max-width:120px">
-       <p class="hint" id="fs-cap">At most <b>${cap} minutes</b> count per day, so the week takes at least ${g.days} days. It can never be done in one day (at least 2 days).</p>
+       <p class="hint" id="fs-cap">${capText(g.minutes, g.days, g.long_cap)}</p>
+       <label for="fs-long">Long day: one day a week counts up to (0 = no long day)</label><input type="number" id="fs-long" min="0" max="600" step="5" value="${g.long_cap || 0}" style="max-width:120px">
+       <p class="hint">The long day is your longest workout of the week by itself; in Beweging you can pick another day or none. Minutes that don't count toward the goal (past a day's cap, or once the goal is reached) are the ones that earn play time.</p>
        <label for="fs-metric">What counts</label><select id="fs-metric"><option value="activities" ${g.metric !== 'intensity' ? 'selected' : ''}>Minutes of recorded activities</option><option value="intensity" ${g.metric === 'intensity' ? 'selected' : ''}>Garmin's intensity minutes (vigorous counts double)</option></select>`,
       `<label class="inline"><input type="checkbox" id="fs-lock" ${g.lock ? 'checked' : ''}> A missed week locks Steam</label>
-       <p>If a week ends under <b>${g.minutes} minutes</b>, it starts over: Steam stays locked, <b>whatever your study</b>, until you've done <b>${g.minutes} minutes over at least ${g.days} days</b> (at most ${cap} count a day). Those minutes don't count toward the new week.</p>
+       <p>If a week ends under <b>${g.minutes} minutes</b>, it starts over: Steam stays locked, <b>whatever your study</b>, until you've done <b>${g.minutes} minutes over at least ${g.days} days</b> (at most ${cap} count a day${g.long_cap > cap ? `, one long day up to ${Math.min(g.long_cap, g.minutes - (g.days - 2) * cap - 1)}` : ''}). Those minutes don't count toward the new week.</p>
        <p>Your study keeps carrying over as usual, and the next day also gets <b>2 extra study tasks of 15 minutes</b>.</p>
        <p class="muted">A broken watch or a failed sync? The emergency key (<code>sudo poortwachter noodsleutel</code>) opens everything for the day.</p>`,
       `<label class="inline"><input type="checkbox" id="fs-r-on" ${r.on ? 'checked' : ''}> Activity earns play time for your reserve</label>
        <label for="fs-ratio">Play minutes per activity minute</label><input type="number" id="fs-ratio" min="0" max="2" step="0.1" value="${r.ratio}" style="max-width:120px">
        <label for="fs-rcap">At most this many play minutes a day</label><input type="number" id="fs-rcap" min="0" max="240" step="5" value="${r.cap}" style="max-width:120px">
-       <p class="hint">It goes into your reserve (up to 6 hours), offered whenever an hour of play opens.</p>`,
+       <p class="hint">Only minutes that don't count toward your weekly goal earn play: past a day's cap (${cap}, or the long day's), or once the goal is reached. It goes into your reserve (up to 6 hours), offered whenever an hour of play opens.</p>`,
       `<p>Each day you get a reminder with the minutes a day still needed (keeping one rest day) and a suggestion for what to do, from the weather and the surf at your spot.</p>
        <label for="fs-place">Spot</label><input type="text" id="fs-place" value="${esc(w.place)}" style="max-width:220px">
        <div class="row"><input type="number" id="fs-lat" step="0.0001" value="${w.lat}" style="max-width:130px" aria-label="Latitude"><input type="number" id="fs-lon" step="0.0001" value="${w.lon}" style="max-width:130px" aria-label="Longitude"></div>
@@ -552,12 +582,12 @@ function fitnessSetup() {
       <div class="card">${body}</div>
       <div class="row">${step ? '<button class="ghost" id="fs-back">Back</button>' : ''}<button id="fs-next">${step === steps.length - 1 ? 'Save my plan' : 'Next'}</button></div>`);
     const keep = () => {
-      if ($('#fs-on')) Object.assign(g, { on: $('#fs-on').checked, minutes: +$('#fs-min').value || 150, days: Math.min(7, Math.max(2, +$('#fs-days').value || 3)), metric: $('#fs-metric').value });
+      if ($('#fs-on')) Object.assign(g, { on: $('#fs-on').checked, minutes: +$('#fs-min').value || 150, days: Math.min(7, Math.max(2, +$('#fs-days').value || 3)), metric: $('#fs-metric').value, long_cap: Math.max(0, +$('#fs-long').value || 0) });
       if ($('#fs-lock')) g.lock = $('#fs-lock').checked;
       if ($('#fs-r-on')) Object.assign(r, { on: $('#fs-r-on').checked, ratio: +$('#fs-ratio').value || 0, cap: +$('#fs-rcap').value || 0 });
       if ($('#fs-place')) Object.assign(w, { place: $('#fs-place').value, lat: +$('#fs-lat').value, lon: +$('#fs-lon').value });
     };
-    if ($('#fs-days')) $('#fs-min').oninput = $('#fs-days').oninput = () => { const d = Math.min(7, Math.max(2, +$('#fs-days').value || 3)); $('#fs-cap').innerHTML = `At most <b>${Math.ceil((+$('#fs-min').value || 150) / d)} minutes</b> count per day, so the week takes at least ${d} days. It can never be done in one day (at least 2 days).`; };
+    if ($('#fs-days')) $('#fs-min').oninput = $('#fs-days').oninput = $('#fs-long').oninput = () => { $('#fs-cap').innerHTML = capText(+$('#fs-min').value || 150, +$('#fs-days').value || 3, +$('#fs-long').value || 0); };
     if ($('#fs-back')) $('#fs-back').onclick = () => { keep(); step -= 1; draw(); };
     $('#fs-next').onclick = (e) => guard(async () => {
       if (step === 0 && $('#fs-key').value.trim()) {

@@ -503,6 +503,30 @@ def _columns(conn, table):
     return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
+def _migrate_long_day(conn):
+    """4.21: the long day (one day a week counts up to 90 minutes) and play rewards from minutes that don't count
+    toward the goal start the Monday after the update; the week in progress keeps its rules (long_cap None)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'fitness_goal'").fetchone()
+    if not row:
+        return
+    s = json.loads(row["value"])
+    if s.get("v", 1) >= 2:
+        return
+    import datetime as _dt
+    today = (_dt.datetime.now() - _dt.timedelta(hours=2)).date()
+    monday = (today + _dt.timedelta(days=7 - today.weekday())).isoformat()
+    cur = s.get("current") or {}
+    nxt_from = s.get("next_from") or ""
+    base = s.get("next") if s.get("next") else cur
+    if s.get("next") and nxt_from and nxt_from <= today.isoformat():  # the planned change has already started
+        cur, base = s["next"], s["next"]
+    s["current"] = {**cur, "long_cap": None}
+    s["next"] = {**base, "long_cap": base.get("long_cap") or 90}
+    s["next_from"] = max(nxt_from, monday) if s.get("next") and nxt_from > today.isoformat() else monday
+    s["v"] = 2
+    conn.execute("UPDATE settings SET value = ? WHERE key = 'fitness_goal'", (json.dumps(s),))
+
+
 def _migrate(conn):
     """Bring a database from an earlier version up to date."""
     if "event_id" not in _columns(conn, "tasks"):
@@ -515,6 +539,7 @@ def _migrate(conn):
     if "planned_min" not in _columns(conn, "rosters"):  # study minutes on the roster when the day began; a skip
         conn.execute("ALTER TABLE rosters ADD COLUMN planned_min INTEGER")
         conn.execute("ALTER TABLE rosters ADD COLUMN skipped_at REAL")
+    _migrate_long_day(conn)
     if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round
         conn.execute("ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0")
     if "time" not in _columns(conn, "tasks"):

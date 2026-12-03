@@ -520,6 +520,151 @@ class RewardTests(FitBase):
         self.assertEqual(self.fit.rewards_setting(self.roster.tomorrow())["cap"], 240)
 
 
+class LongDayBase(FitBase):
+    """From the week after 4.21: one long day counts up to 90 (a setting), the other days up to 50, so 150 still
+    takes 3 days; play rewards come only from minutes that don't count toward the goal."""
+
+    def setUp(self):
+        super().setUp()
+        self.goal()
+
+    def goal(self, long_cap=90, since="2026-11-23", days=3):
+        g = {"on": True, "minutes": 150, "days": days, "metric": "activities", "lock": True, "long_cap": long_cap}
+        self.db.set_setting("fitness_goal", {"current": g, "next": None, "next_from": "", "since": since, "v": 2})
+
+    def week(self, *minutes):  # Monday 23 November onward
+        for i, m in enumerate(minutes):
+            if m:
+                self.g.add(f"2026-11-{23 + i:02d} 08:00:00", m)
+        self.fit.sync("2026-11-16", self.today)
+        return self.fit.week_view(self.today)
+
+    def counted(self, v):
+        return [x["counted"] for x in v["per_day"][:3]]
+
+
+class LongDayTests(LongDayBase):
+    def test_the_longest_workout_counts_up_to_90(self):
+        v = self.week(70, 100)
+        self.assertEqual(v["long_day"], "2026-11-24")
+        self.assertEqual(self.counted(v), [50, 90, 0])
+        self.assertEqual(v["total"], 140, "still a third day to go")
+
+    def test_auto_moves_to_a_longer_workout(self):
+        v = self.week(70)
+        self.assertEqual((v["long_day"], self.counted(v)[0]), ("2026-11-23", 70))
+        v = self.week(0, 100)
+        self.assertEqual((v["long_day"], self.counted(v)), ("2026-11-24", [50, 90, 0]))
+
+    def test_no_long_day_until_a_workout_passes_50(self):
+        self.assertIsNone(self.week(40, 50)["long_day"])
+
+    def test_pick_a_day_or_none(self):
+        self.week(70, 100)
+        v = self.fit.set_long_day("2026-11-23")
+        self.assertEqual((v["long_choice"], self.counted(v)), ("2026-11-23", [70, 50, 0]))
+        v = self.fit.set_long_day("none")
+        self.assertEqual((v["long_day"], self.counted(v)), (None, [50, 50, 0]))
+        v = self.fit.set_long_day("auto")
+        self.assertEqual(v["long_day"], "2026-11-24")
+        for bad in ("2026-11-30", "someday"):
+            with self.assertRaises(self.fit.FitnessError):
+                self.fit.set_long_day(bad)
+
+    def test_the_long_cap_never_lets_150_be_done_in_two_days(self):
+        self.goal(long_cap=120)
+        g = self.fit.goal_for("2026-11-23")
+        self.assertEqual((g["long_cap"], g["max_long"]), (99, 99), "99 + 50 < 150")
+        self.goal(long_cap=40)
+        self.assertEqual(self.fit.goal_for("2026-11-23")["long_cap"], 0, "not above the daily cap: no long day")
+
+    def test_counting_stops_at_the_goal_and_the_rest_is_free(self):
+        v = self.week(50, 90, 50)
+        self.assertEqual(self.counted(v), [50, 90, 10])
+        self.assertEqual(v["per_day"][2]["free"], 40)
+        self.assertEqual((v["total"], v["remaining"]), (150, 0))
+
+    def test_a_missed_week_is_made_up_with_the_long_day_too(self):
+        self.goal(since="2026-11-16")
+        self.g.add("2026-11-17 08:00:00", 30)  # last week: 30 of 150, missed
+        v = self.week(100)
+        self.assertEqual(v["ledger"]["owed"], 150)
+        self.assertEqual(v["per_day"][0]["paid"], 90, "the long day makes up 90")
+
+    def test_the_long_day_still_leaves_room_ahead(self):
+        self.week(10, 10, 10)
+        self.set_now(dt.datetime(2026, 11, 28, 10, 0))  # Saturday, nothing yet today: 120 to go over Sat + Sun
+        v = self.fit.week_view(self.roster.today())
+        self.assertTrue(v["reachable"], "50 + 90")
+        self.assertTrue(v["plan_fits"])
+        self.fit.set_long_day("none")
+        self.assertFalse(self.fit.week_view(self.roster.today())["reachable"], "50 + 50 isn't enough")
+
+    def test_the_week_in_progress_keeps_the_old_rules(self):
+        self.goal(long_cap=None)
+        v = self.week(70, 100)
+        self.assertEqual((v["long_day"], self.counted(v)), (None, [50, 50, 0]))
+        with self.assertRaises(self.fit.FitnessError):
+            self.fit.set_long_day("2026-11-24")
+
+
+class LongDayRewardTests(LongDayBase):
+    def setUp(self):
+        super().setUp()
+        from poortwachter import reserve
+        self.reserve = reserve
+        self.db.set_setting("fitness_rewards", {"current": {"on": True, "ratio": 0.5, "cap": 60}})
+
+    def paid(self):
+        return sum(r["minutes"] for r in self.db.connect().execute(
+            "SELECT minutes FROM reserve_ledger WHERE kind = 'activity'"))
+
+    def test_only_minutes_that_dont_count_pay_play(self):
+        self.week(70, 100)  # Monday 20 over 50, Tuesday 10 over 90
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 15)
+
+    def test_moving_the_long_day_never_pays_twice(self):
+        self.week(70, 100)
+        self.reserve.earn_activity(self.today)
+        self.fit.set_long_day("2026-11-23")  # Monday counts 70, Tuesday pays 50 over its 50
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 25)
+        self.fit.set_long_day("auto")
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 25, "back to 15 owed: nothing more, nothing taken back")
+        self.fit.set_long_day("2026-11-23")
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 25, "the same 25 again: not paid twice")
+
+    def test_after_the_goal_everything_pays(self):
+        self.week(50, 90, 50)
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 20, "40 free minutes on Wednesday")
+
+    def test_the_reward_cap_is_per_day(self):
+        self.goal()
+        self.week(0, 0, 300)  # 90 count, 210 free: 105 → capped at 60
+        self.reserve.earn_activity(self.today)
+        self.assertEqual(self.paid(), 60)
+
+
+class MigrationTests(FitBase):
+    def test_the_long_day_starts_next_monday(self):
+        g = {"on": True, "minutes": 150, "days": 3, "metric": "activities", "lock": True}
+        self.db.set_setting("fitness_goal", {"current": g, "next": None, "next_from": "", "since": "2026-11-16"})
+        conn = self.db.connect()
+        self.db._migrate_long_day(conn)
+        s = self.db.get_setting("fitness_goal")
+        monday = s["next_from"]
+        self.assertEqual(dt.date.fromisoformat(monday).weekday(), 0)
+        self.assertGreater(monday, (dt.datetime.now() - dt.timedelta(hours=2)).date().isoformat())
+        self.assertIsNone(s["current"]["long_cap"])
+        self.assertEqual((s["next"]["long_cap"], s["next"]["minutes"], s["v"]), (90, 150, 2))
+        self.db._migrate_long_day(conn)
+        self.assertEqual(self.db.get_setting("fitness_goal"), s, "only once")
+
+
 class WeatherTests(FitBase):
     def setUp(self):
         super().setUp()

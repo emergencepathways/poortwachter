@@ -76,7 +76,11 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   allowed while the goal stays reachable) come on top. Rewards: activity minutes × ratio (cap per day) extend play in
   play-time mode, from the next day. Exercise (category exercise: Garmin tasks and the daily 10-min stretch timer `Rekken — 10 minuten`, with follow-along videos in params.videos) is a second lock, never study time:
   out of the budget, the pool, play rounds, replacements and carryover. Workout days per week (default 3, min 2) set
-  daily_cap = ceil(goal ÷ days). A missed week resets: the whole goal is owed (not stacked) over ≥ the workout days,
+  daily_cap = ceil(goal ÷ days). Long day (goal.long_cap, default 90, 0 = none, None = a week from before 4.21;
+  at most goal − (days − 2) × cap − 1 so the days still hold): one day a week counts up to it; auto = the longest
+  workout once past the cap, or the owner's pick per week (setting `fitness_long_day`: auto / none / a day); also for
+  makeup. With it, counting stops at the goal and play rewards come only from minutes that don't count (fitness.
+  week_reward, booked per week by reserve.earn_activity so a moved long day never pays twice). A missed week resets: the whole goal is owed (not stacked) over ≥ the workout days,
   Steam locked whatever the study, and the next day gets 2 extra ~15-min study tasks (once per missed week). Fitness
   plan walkthrough, Garmin key and weather prefs live in the Beweging tab (web/app.js viewBeweging). Weather prefs per sport: calm speed (any direction), good wind directions (offshore),
   top speed, waves/swell/period/water. Daily reminder from 09:00, also before the goal starts. Weather (weather.py):

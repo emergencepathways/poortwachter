@@ -979,6 +979,11 @@ def api_fitness(h, m):
     return fitness.week_view()
 
 
+@route("POST", r"/api/fitness/long_day")
+def api_fitness_long_day(h, m):
+    return fitness.set_long_day(str(h.json().get("choice", "auto")))
+
+
 @route("POST", r"/api/fitness/rest")
 def api_fitness_rest(h, m):
     b = h.json()

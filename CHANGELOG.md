@@ -2,6 +2,20 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.22.0] - 2026-12-03
+
+### Changed (from the Monday after updating, 7 December if updated before then; the week in progress keeps its rules)
+- The long day: one day a week counts up to 90 minutes toward the weekly goal (a setting in the fitness plan;
+  0 = none), the other days up to the daily cap (goal ÷ workout days: 50). The long day can never be set so high
+  that the goal could be done in fewer than the workout days (with 150 over 3 days: at most 99). By itself the
+  long day is the week's longest workout (moving if a later one is longer, once one goes past 50); in Beweging the
+  owner can pick another day of the week, or no long day. The same rules apply when making up a missed week.
+- Play rewards for activity come only from minutes that don't count toward the goal: past a day's cap (the long
+  day's on the long day) or once the week's goal is reached; × the ratio, up to the reward cap a day. They're
+  worked out for the whole week each time, so moving the long day can't pay the same minutes twice (and nothing
+  already in the reserve is taken back).
+- Counting toward the goal stops at the goal: the rest of the week's minutes earn play.
+
 ## [4.21.1] - 2026-12-03
 
 ### Fixed

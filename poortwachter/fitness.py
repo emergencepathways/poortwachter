@@ -42,6 +42,7 @@ ACTIVE_DAYS = 6           # one rest day a week
 SYNC_EVERY = 600          # seconds between automatic syncs
 DEFAULT_GOAL = {"on": False, "minutes": 150, "days": 3, "metric": "activities", "lock": True}
 MIN_DAYS, MAX_DAYS = 2, 7  # a week's goal is never done in one day
+LONG_DEFAULT = 90  # the long day: one day a week may count up to this (a setting; 0 = none)
 PENALTY_TASKS, PENALTY_MIN = 2, 15  # a missed week: two extra 15-minute study tasks the next day
 DEFAULT_REWARDS = {"on": False, "ratio": 0.5, "cap": 60}
 METRICS = ("activities", "intensity")
@@ -309,7 +310,18 @@ def _clean_goal(g):
     takes at least that many days, and never one."""
     minutes = max(10, min(int(g.get("minutes") or 150), 2000))
     days = max(MIN_DAYS, min(int(g.get("days") or DEFAULT_GOAL["days"]), MAX_DAYS))
-    return {"on": bool(g.get("on")), "minutes": minutes, "days": days, "daily_cap": -(-minutes // days),
+    cap = -(-minutes // days)
+    # The long day (4.21): one day a week counts up to long_cap instead of the daily cap, but never so much that the
+    # week could be done in fewer than `days` days. None = the rules before it (a week that started earlier);
+    # 0 = no long day. With it (0 included), play rewards come only from minutes that don't count toward the goal.
+    max_long = minutes - (days - 2) * cap - 1
+    long_cap = g.get("long_cap")
+    if long_cap is not None:
+        long_cap = int(long_cap or 0)
+        long_cap = min(long_cap, max_long) if long_cap > cap else 0
+        long_cap = long_cap if long_cap > cap else 0
+    return {"on": bool(g.get("on")), "minutes": minutes, "days": days, "daily_cap": cap, "long_cap": long_cap,
+            "max_long": max_long,
             "metric": g.get("metric") if g.get("metric") in METRICS else "activities", "lock": bool(g.get("lock", True))}
 
 
@@ -325,11 +337,11 @@ def set_goal(new):
     this_week = week_start(today)
     if nxt and this_week >= nxt_from:  # the planned change has started: it is the current goal now
         cur, nxt = nxt, None
-    clean = _clean_goal(new)
+    clean = _clean_goal({**new, "long_cap": new.get("long_cap", LONG_DEFAULT)})
     start = _add(this_week, 7)
     if clean["on"] and not cur["on"] and not since:
         since = start
-    db.set_setting("fitness_goal", {"current": cur, "next": clean, "next_from": start, "since": since or start})
+    db.set_setting("fitness_goal", {"current": cur, "next": clean, "next_from": start, "since": since or start, "v": 2})
     db.log("settings", f"weekly activity goal from {start}: {clean}")
     return goal_view()
 
@@ -342,21 +354,70 @@ def goal_view():
             "penalty_min": PENALTY_MIN}
 
 
-def _account(week, owed, g, through=None):
-    """Day by day through a week: first make up what's owed, then count toward the week, each at most the daily cap a
-    day. Minutes that make up an earlier week don't count for this one."""
-    debt, counted, per = owed, 0, []
+def long_choice(week):
+    """The owner's pick for a week's long day: "auto" (the longest workout so far), "none", or a day of that week."""
+    c = (db.get_setting("fitness_long_day") or {}).get(week, "auto")
+    return c if c in ("auto", "none") or c in week_days(week) else "auto"
+
+
+def long_day(week, g, raws):
+    """Which day counts up to the long cap: the pinned day, or the longest workout so far (the earliest on a tie)
+    once it goes past the daily cap. None when the week has no long day."""
+    if not g.get("long_cap"):
+        return None
+    c = long_choice(week)
+    if c == "none":
+        return None
+    if c != "auto":
+        return c
+    best = None
     for d in week_days(week):
-        if through and d > through:
-            per.append({"day": d, "minutes": 0, "paid": 0, "counted": 0, "future": True})
+        if d in raws and raws[d] > g["daily_cap"] and (best is None or raws[d] > raws[best]):
+            best = d
+    return best
+
+
+def set_long_day(choice):
+    """Pick this week's long day ("auto", "none" or a day of this week). Any day of the week can be picked, also one
+    that has passed: it decides whether those minutes count toward the goal or pay play."""
+    today = roster.today()
+    week = week_start(today)
+    if choice not in ("auto", "none") and choice not in week_days(week):
+        raise FitnessError("Pick a day of this week, Auto or No long day.")
+    if not goal_for(week).get("long_cap"):
+        raise FitnessError("This week has no long day (it starts with the goal from next Monday).")
+    s = {w: c for w, c in (db.get_setting("fitness_long_day") or {}).items() if w >= _add(week, -70)}
+    s[week] = choice
+    db.set_setting("fitness_long_day", s)
+    db.log("fitness", f"long day for the week of {week}: {choice}")
+    return week_view(today)
+
+
+def _account(week, owed, g, through=None):
+    """Day by day through a week: first make up what's owed, then count toward the week, each at most the day's cap
+    (the long day's cap on the long day). Minutes that make up an earlier week don't count for this one. With the
+    long-day rules a day stops counting once the week's goal is reached, and what doesn't count is `free` (it pays
+    play rewards)."""
+    v2 = g.get("long_cap") is not None
+    days = week_days(week)
+    raws = {d: day_minutes(d, g["metric"]) for d in days if not (through and d > through)}
+    long = long_day(week, g, raws)
+    debt, counted, per = owed, 0, []
+    for d in days:
+        cap = g["long_cap"] if d == long else g["daily_cap"]
+        if d not in raws:
+            per.append({"day": d, "minutes": 0, "paid": 0, "counted": 0, "future": True, "cap": cap,
+                        "long": d == long, "free": 0})
             continue
-        raw = day_minutes(d, g["metric"])
-        pay = min(raw, debt, g["daily_cap"])
+        raw = raws[d]
+        pay = min(raw, debt, cap)
         debt -= pay
-        cnt = min(raw - pay, g["daily_cap"])
+        cnt = min(raw - pay, cap, max(0, g["minutes"] - counted)) if v2 else min(raw - pay, cap)
         counted += cnt
-        per.append({"day": d, "minutes": raw, "paid": pay, "counted": cnt, "future": False})
-    return {"debt": debt, "paid": owed - debt, "counted": counted, "per": per, "pay_cap": g["daily_cap"]}
+        per.append({"day": d, "minutes": raw, "paid": pay, "counted": cnt, "future": False, "cap": cap,
+                    "long": d == long, "free": raw - pay - cnt})
+    return {"debt": debt, "paid": owed - debt, "counted": counted, "per": per, "pay_cap": g["daily_cap"],
+            "long_day": long}
 
 
 def ledger(today=None):
@@ -467,12 +528,24 @@ def _plan(day, start, g, total, per, idx, planned, extra_rest=0):
                       if x["minutes"] == 0 and x["day"] not in rest_plan(start)), None)
     remaining = max(0, g["minutes"] - total)
     open_days = len(ahead) - len(planned) - extra_rest
+    bonus = long_bonus(start, g, per, ahead)
     assumed = 1 if (not past_rest and open_days > 1
-                    and remaining <= (open_days - 1) * g["daily_cap"]) else 0
+                    and remaining <= (open_days - 1) * g["daily_cap"] + bonus) else 0
     active = max(0, open_days - assumed)
     need = -(-remaining // active) if remaining and active else 0
     return {"ahead": ahead, "planned": planned, "past_rest": past_rest, "assumed_rest": bool(assumed),
-            "active": active, "need": need, "fits": remaining <= active * g["daily_cap"], "remaining": remaining}
+            "active": active, "need": need, "fits": remaining <= active * g["daily_cap"] + (bonus if active else 0),
+            "remaining": remaining}
+
+
+def long_bonus(start, g, per, ahead):
+    """Extra room the long day still gives the days ahead: when it isn't used up on a day that has passed (and isn't
+    switched off)."""
+    if not g.get("long_cap") or long_choice(start) == "none":
+        return 0
+    if any(x.get("long") and x["day"] not in ahead for x in per):
+        return 0
+    return g["long_cap"] - g["daily_cap"]
 
 
 def week_view(day=None):
@@ -492,7 +565,10 @@ def week_view(day=None):
     p = _plan(day, start, g, total, per, idx, rest_plan(start))
     remaining = p["remaining"]
     today_counted = per[idx]["counted"]
-    reachable = total + (g["daily_cap"] - today_counted) + g["daily_cap"] * (6 - idx) >= g["minutes"]
+    today_cap = per[idx].get("cap", g["daily_cap"])
+    bonus = long_bonus(start, g, per, [x["day"] for x in per[idx + 1:]])
+    reachable = total + (today_cap - today_counted) + g["daily_cap"] * (6 - idx) + (bonus if idx < 6 else 0) \
+        >= g["minutes"]
     can_more = remaining > 0 and _plan(day, start, g, total, per, idx, p["planned"], extra_rest=1)["fits"]
     types = {}
     for a in db.connect().execute("SELECT day, type_key FROM fitness_activities WHERE day >= ? AND day <= ? "
@@ -512,6 +588,8 @@ def week_view(day=None):
             "need_per_day": p["need"], "active_days_left": p["active"], "today_done": per[idx]["minutes"] > 0,
             "rest_taken": bool(p["past_rest"]), "rest_day": p["past_rest"], "assumed_rest": p["assumed_rest"],
             "rest_planned": p["planned"], "plan_fits": p["fits"],
+            "long_day": acc.get("long_day"), "long_choice": long_choice(start), "long_cap": g.get("long_cap"),
+            "rewards_from_free": g.get("long_cap") is not None, "week_reward": week_reward(day),
             "expected_by_today": round(expected), "behind": behind, "reachable": reachable,
             "daily_cap": g["daily_cap"], "today_counted": today_counted, "rolling_7d": rolling,
             "rolling_avg": round(rolling / 7, 1), "ledger": led, "today": day_minutes(day, g["metric"]),
@@ -602,8 +680,32 @@ def set_rewards(new):
 
 
 def reward_minutes(day):
-    """Play minutes earned by today's activity, for the reserve (reserve.earn_activity)."""
+    """Play minutes earned by a day's activity: all its minutes × the ratio, up to the cap (the rules before the long
+    day, and whenever no weekly goal is on)."""
     r = rewards_setting(day)
     if not r["on"] or not key_set():
         return 0
     return int(min(r["cap"], day_minutes(day, "activities") * r["ratio"]))
+
+
+def week_reward(day):
+    """With the long-day rules: the play minutes the week has earned through `day`. Only minutes that don't count
+    toward the goal (or a missed week's makeup) pay: past a day's cap (90 on the long day, 50 otherwise) or once the
+    goal is reached; × the ratio, up to the reward cap a day. Worked out for the whole week each time, so moving
+    the long day can't pay the same minutes twice. None under the earlier rules."""
+    week = week_start(day)
+    g = goal_for(week)
+    if not g["on"] or g.get("long_cap") is None:
+        return None
+    if not key_set():
+        return 0
+    led = ledger(day)
+    acc = _account(week, led.get("owed", 0), g, through=day)
+    total = 0
+    for x in acc["per"]:
+        if x["future"]:
+            continue
+        r = rewards_setting(x["day"])
+        if r["on"] and x["free"] > 0:
+            total += int(min(r["cap"], x["free"] * r["ratio"]))
+    return total

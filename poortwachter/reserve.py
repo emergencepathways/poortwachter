@@ -135,8 +135,16 @@ def earn_over_plan(day, minutes):
 
 
 def earn_activity(day):
+    """Garmin rewards. Under the long-day rules the week's total is worked out again each time and only what's new
+    is booked (on today), so a moved long day never pays twice; otherwise each day pays its own minutes."""
     from . import fitness
-    return _top_up(day, "activity", fitness.reward_minutes(day))
+    total = fitness.week_reward(day)
+    if total is None:
+        return _top_up(day, "activity", fitness.reward_minutes(day))
+    week = fitness.week_days(fitness.week_start(day))
+    paid = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger WHERE kind = 'activity' "
+                                "AND day >= ? AND day <= ?", (week[0], day)).fetchone()[0]
+    return _add(day, "activity", total - paid, "week") if total > paid else 0
 
 
 def bank_round(day, rnd):
