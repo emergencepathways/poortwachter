@@ -26,6 +26,7 @@ Losing: a missed weekly fitness goal empties the reserve (fitness._penalty).
 Everything is a row in reserve_ledger, so the balance and the day's limits are always explainable.
 """
 
+import math
 import time
 
 from . import db, roster
@@ -42,19 +43,20 @@ UNUSED_FEE = 0.05    # taken from added time that's left over once play went pas
 LABELS = {
     "bw_cards": "90 Boekenwurm cards", "bw_pages": "Extra pages in Boekenwurm", "anki_deck": "Anki deck finished",
     "bonus_task": "Bonus task", "over_plan": "Planned over the day's gate", "activity": "Garmin activity", "banked": "Banked play round",
-    "use": "Added to play time", "refund": "Unplayed time back", "wiped": "Weekly fitness goal missed",
+    "use": "Added to play time", "refund": "Unplayed time back", "rounding": "Rounded down to whole minutes", "wiped": "Weekly fitness goal missed",
 }
 
 
 def balance():
+    """Whole minutes, always rounded down."""
     r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger").fetchone()
-    return max(0.0, round(float(r[0]), 1))
+    return max(0, math.floor(float(r[0]) + 1e-9))
 
 
 def _earned_today(day, kind):
     r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger WHERE day = ? AND kind = ?",
                              (day, kind)).fetchone()
-    return round(float(r[0]), 1)
+    return math.floor(float(r[0]) + 1e-9)
 
 
 def _has(day, kind, note):
@@ -63,14 +65,14 @@ def _has(day, kind, note):
 
 
 def _add(day, kind, minutes, note=""):
-    """Credit up to the cap (or debit when minutes < 0). Returns the minutes actually booked."""
-    minutes = round(float(minutes), 1)
+    """Credit up to the cap (or debit when minutes < 0), in whole minutes: a credit is always rounded down (29.7 → 29),
+    a debit up. Returns the minutes actually booked."""
+    m = float(minutes)
+    minutes = math.floor(m + 1e-9) if m > 0 else -math.ceil(-m - 1e-9)
     if minutes > 0:
-        minutes = round(min(minutes, CAP - balance()), 1)
+        minutes = min(minutes, CAP - balance())
     if minutes == 0:
         return 0
-    if minutes == int(minutes):
-        minutes = int(minutes)  # whole minutes stay whole in the database
     db.connect().execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (?,?,?,?,?)",
                          (time.time(), day, kind, minutes, note))
     db.log("reserve", f"{day}: {kind} {minutes:+g} min {note}".rstrip())
@@ -191,7 +193,7 @@ def check(day=None):
 
 
 def use(day, minutes, note=""):
-    minutes = round(float(minutes), 1)
+    minutes = math.ceil(float(minutes) - 1e-9)
     if minutes <= 0:
         return 0
     if minutes > balance():
@@ -203,13 +205,13 @@ def settle(used_s, extra_s, hour_s=3600):
     """What comes back from added time at the reset: (minutes back, fee minutes). The earned time (`hour_s`: 1 hour,
     2 for the first on a weekend day) is played first."""
     if extra_s <= 0:
-        return 0.0, 0.0
+        return 0, 0.0
     played_extra = max(0.0, used_s - hour_s)
     unplayed = max(0.0, extra_s - played_extra) / 60
     if played_extra <= 0:
-        return round(unplayed, 1), 0.0  # the added time was never touched: all of it back
+        return math.floor(unplayed + 1e-9), 0.0  # the added time was never touched: all of it back (whole minutes)
     fee = round(unplayed * UNUSED_FEE, 1)
-    return round(unplayed - fee, 1), fee
+    return math.floor(unplayed - fee + 1e-9), fee  # what's left after the fee, rounded down to a whole minute
 
 
 def refund_unplayed(today):
@@ -223,7 +225,9 @@ def refund_unplayed(today):
                                 (r["day"], note + "%")).fetchone():
             continue
         back, fee = settle(r["used"], r["extra"], play.earned_seconds(r["day"], r["round"]))
-        full = f"{note} · {back + fee:g} min unplayed" + (f", {fee:g} min fee (5 %)" if fee else ", all back")
+        unplayed = max(0.0, r["extra"] - max(0.0, r["used"] - play.earned_seconds(r["day"], r["round"]))) / 60
+        full = f"{note} · {unplayed:.1f} min unplayed".replace(".0 ", " ") + (
+            f", {fee:g} min fee (5 %), rounded down" if fee else ", back in whole minutes")
         if back > 0:
             _add(r["day"], "refund", back, full)
         else:

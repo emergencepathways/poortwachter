@@ -163,12 +163,12 @@ class PlayTests(ReserveBase):
         self.r.refund_unplayed(self.roster.today())
         self.r.refund_unplayed(self.roster.today())  # settled once
 
-    def test_her_example_played_90_of_120_gives_28_5_back(self):
+    def test_her_example_played_90_of_120_gives_28_back(self):
         self.r._add(self.today, "banked", 90, "x")
         self.play.extend(60)                       # 1 h + 1 h from the reserve: 30 left in it
         self.play_minutes(90)                      # the hour, then 30 of the added hour
         self.next_day()
-        self.assertEqual(self.r.balance(), 30 + 28.5, "30 unplayed − 5 % = 28.5 back")
+        self.assertEqual(self.r.balance(), 30 + 28, "30 unplayed − 5 % = 28.5, rounded down to 28")
         self.assertIn("1.5 min fee", self.r.view()["ledger"][0]["note"])
 
     def test_less_than_the_hour_played_gives_all_added_time_back(self):
@@ -186,7 +186,7 @@ class PlayTests(ReserveBase):
         self.assertEqual(self.r.balance(), 60)
 
     def test_on_a_weekend_the_2_hours_are_played_first(self):
-        self.assertEqual(self.r.settle(7200 + 1800, 3600, 7200), (28.5, 1.5))  # added 60, played 30 of it
+        self.assertEqual(self.r.settle(7200 + 1800, 3600, 7200), (28, 1.5))  # added 60, played 30 of it
         self.assertEqual(self.r.settle(5400, 3600, 7200), (60.0, 0.0))         # 90 of the 2 hours: all 60 back
         self.r.refund_unplayed(self.roster.today())
         self.set_now(dt.datetime(2026, 11, 28, 10, 0))  # a Saturday
@@ -196,10 +196,30 @@ class PlayTests(ReserveBase):
         before = self.r.balance()
         self.set_now(dt.datetime(2026, 11, 29, 10, 0))
         self.r.refund_unplayed(self.roster.today())
-        self.assertEqual(self.r.balance(), before + 28.5)
+        self.assertEqual(self.r.balance(), before + 28)
+
+    def test_whole_minutes_always_rounded_down(self):
+        self.assertEqual(self.r.settle(3600 - 600, 29.7 * 60), (29, 0.0), "29.7 unplayed, untouched: 29 back")
+        before = self.r.balance()
+        self.assertEqual(self.r._add(self.today, "bonus_task", 7.9), 7)
+        self.assertEqual(self.r.balance(), before + 7)
+        self.assertEqual(self.r._add(self.today, "bonus_task", 0.6), 0, "under a minute: nothing")
+        self.assertEqual(self.r.use(self.today, 2.2), 3, "a cost is never rounded in your favour")
+        self.assertIsInstance(self.r.balance(), int)
+
+    def test_a_fraction_from_before_is_rounded_down_once(self):
+        c = self.db.connect()
+        c.execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (0, ?, 'refund', 28.5, '')",
+                  (self.today,))
+        before = sum(r[0] for r in c.execute("SELECT minutes FROM reserve_ledger"))
+        self.db._migrate_whole_minutes(c)
+        after = sum(r[0] for r in c.execute("SELECT minutes FROM reserve_ledger"))
+        self.assertAlmostEqual(after, int(before))
+        self.db._migrate_whole_minutes(c)
+        self.assertAlmostEqual(sum(r[0] for r in c.execute("SELECT minutes FROM reserve_ledger")), after, msg="once")
 
     def test_the_ratio_holds_for_other_numbers(self):
-        self.assertEqual(self.r.settle(3600 + 600, 2400), (28.5, 1.5))   # added 40, played 10 of it
+        self.assertEqual(self.r.settle(3600 + 600, 2400), (28, 1.5))   # added 40, played 10 of it
         self.assertEqual(self.r.settle(3600 + 1200, 7200), (95.0, 5.0))  # added 120, played 20 of it
         self.assertEqual(self.r.settle(1800, 2700), (45.0, 0.0))         # under the hour: all 45 back
         self.assertEqual(self.r.settle(3600, 1800), (30.0, 0.0))         # exactly the hour: added time untouched

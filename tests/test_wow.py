@@ -146,7 +146,7 @@ class DataFileTests(WowBase):
         d = self.w.snapshot()
         d["handled"] = {"1764-0001": {"ok": False, "minutes": 15, "cost": 0, "msg": 'Say "nee"\nnow'}}
         back = self.w.parse_lua_assignments(self.w.render(d))["PoortwachterData"]
-        self.assertEqual(back["reserve"], 28.5)
+        self.assertEqual(back["reserve"], 28, "whole minutes, rounded down")
         self.assertEqual(back["handled"]["1764-0001"]["msg"], 'Say "nee"\nnow')
         self.assertEqual(back["alerts"], {1: 30, 2: 15, 3: 5, 4: 1})
 

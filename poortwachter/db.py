@@ -503,6 +503,20 @@ def _columns(conn, table):
     return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
+def _migrate_whole_minutes(conn):
+    """4.26: the reserve is kept in whole minutes. A fraction left over from before is rounded down once."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'reserve_ledger'").fetchone():
+        return
+    total = float(conn.execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger").fetchone()[0])
+    frac = round(total - int(total), 4) if total > 0 else 0
+    if frac > 0:
+        import datetime as _dt
+        import time as _t
+        day = (_dt.datetime.now() - _dt.timedelta(hours=2)).date().isoformat()
+        conn.execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (?, ?, 'rounding', ?, ?)",
+                     (_t.time(), day, -frac, f"{frac:g} min: whole minutes from now on"))
+
+
 def _migrate_long_day(conn):
     """4.21: the long day (one day a week counts up to 90 minutes) and play rewards from minutes that don't count
     toward the goal start the Monday after the update; the week in progress keeps its rules (long_cap None)."""
@@ -544,6 +558,7 @@ def _migrate(conn):
         conn.execute("ALTER TABLE rosters ADD COLUMN planned_min INTEGER")
         conn.execute("ALTER TABLE rosters ADD COLUMN skipped_at REAL")
     _migrate_long_day(conn)
+    _migrate_whole_minutes(conn)
     if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round
         conn.execute("ALTER TABLE tasks ADD COLUMN round INTEGER NOT NULL DEFAULT 0")
     if "time" not in _columns(conn, "tasks"):

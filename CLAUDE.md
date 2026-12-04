@@ -58,7 +58,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   don't count) +15, 2/day; bonus tasks done after the study half their time max 60/day; Garmin activity rewards.
   Offered when an hour opens (play.extend adds play_rounds.extra): 1:1 until the hour's first minute is played,
   then 2× (EXTEND_COST); not after the hour ended. At the reset (reserve.settle) the earned time is played first; unplayed
-  added time comes back in full if less than it was played, else minus 5 % (UNUSED_FEE); tenths of minutes kept. Bank a
+  added time comes back in full if less than it was played, else minus 5 % (UNUSED_FEE); whole minutes only,
+  every credit rounded down (reserve._add floors, debits round up; 4.26 rounded a leftover fraction down once). Bank a
   waiting round once a day (play_bank): done = +90 to the reserve, Steam stays shut, next round drawn. A missed
   fitness week empties it.
   italki homework (homework.py): starts the day after it's added, due the day before the next italki lesson (else

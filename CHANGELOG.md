@@ -2,6 +2,14 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.26.0] - 2026-12-04
+
+### Changed
+- The reserve of play time is kept in whole minutes. Everything that goes in is rounded down to a whole minute:
+  unplayed time coming back at 02:00 (30 minutes back minus the 5 % fee is 28, not 28.5), rewards and bonuses
+  (29.7 becomes 29; under a minute adds nothing). Costs are whole minutes and are never rounded in your favour.
+  A fraction left in the reserve from before is rounded down once ("Rounded down to whole minutes").
+
 ## [4.25.0] - 2026-12-03
 
 ### Changed
