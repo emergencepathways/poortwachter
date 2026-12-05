@@ -301,6 +301,18 @@ OEFENEN_NL = (
     "Practise on Oefenen.nl (Taalklas, Klik & Tik, …) with the timer running, then say what you did. Settings can ask "
     "for a screenshot of your results as proof.")
 
+# Learn Dutch with Kim (a video course on Teachable): a timer that counts by itself while a lesson video plays
+# (sitewatch.py). On Tuesday and Thursday in the recommended plan (4.28).
+KIM = (
+    "Learn Dutch with Kim — 20 minutes", "listening", "timer",
+    {"minutes": 20, "watch": "learndutchwithkim", "url": "https://sso.teachable.com/secure/login",
+     "site": "Learn Dutch with Kim", "screenshot": "off", "note_words": 10,
+     "note_prompt": "Welke les heb je gekeken, en wat heb je geleerd? (minimaal 10 woorden)"},
+    20, 1.0, 1,
+    "Watch lessons of your Learn Dutch with Kim course. The timer counts by itself while a lesson video plays in "
+    "your browser, and stops when it's paused. Then say in Dutch what you watched.")
+KIM_DAYS = (1, 3)  # Tuesday, Thursday
+
 DEFAULT_ACTIVITIES = [
     # name, category, kind, params, est_min, weight, in_pool, description
     ("Anki — daily reviews", "flashcards", "anki",
@@ -379,10 +391,13 @@ def recommended_plan(conn=None):
     r = conn.execute("SELECT id FROM activities WHERE name = ? AND enabled = 1 ORDER BY id LIMIT 1",
                      (STRETCH[0],)).fetchone()
     stretch = r["id"] if r else None
+    r = conn.execute("SELECT id FROM activities WHERE params LIKE '%\"watch\": \"learndutchwithkim\"%' AND enabled = 1 "
+                     "ORDER BY id LIMIT 1").fetchone()
+    kim = r["id"] if r else None
     schedule = {}
     for wd in range(7):
         review = cards if wd in (2, 5) and cards else anki
-        core = [review] + ([book] if wd < 5 else []) + [reading] + [stretch]
+        core = [review] + ([book] if wd < 5 else []) + [reading] + ([kim] if wd in KIM_DAYS else []) + [stretch]
         schedule[str(wd)] = {"budget": 45 if wd >= 5 else 90, "mystery": 0.0, "core": [i for i in core if i]}
     return schedule, [diary] if diary else []
 
@@ -481,7 +496,7 @@ def _migrate_plan(conn):
         return
     sched = get_setting("schedule") or {}
     anki = conn.execute("SELECT id FROM activities WHERE kind = 'anki' ORDER BY id LIMIT 1").fetchone()
-    stretch = {r["id"] for r in conn.execute("SELECT id FROM activities WHERE name = ?", (STRETCH[0],))}
+    stretch = {r["id"] for r in conn.execute("SELECT id FROM activities WHERE name IN (?, ?)", (STRETCH[0], KIM[0]))}
     untouched = anki and all(
         [i for i in ((sched.get(str(wd)) or {}).get("core") or []) if i not in stretch] == [anki["id"]]
         and (sched.get(str(wd)) or {}).get("budget") == (45 if wd >= 5 else 90) for wd in range(7))
@@ -607,6 +622,22 @@ def _migrate(conn):
             sched[wd]["core"] = sched[wd].get("core", []) + [aid]
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schedule', ?)", (json.dumps(sched),))
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('stretch_added', 'true')")
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_pending', 'true')")
+    # v4.28: Learn Dutch with Kim, added once (deleting it keeps it deleted), on Tuesday and Thursday.
+    if conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0] and \
+            not conn.execute("SELECT 1 FROM settings WHERE key = 'kim_added'").fetchone():
+        name, cat, kind, params, est, weight, pool, desc = KIM
+        aid = conn.execute(
+            "INSERT INTO activities (name, category, kind, params, est_min, weight, in_pool, description, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?)", (name, cat, kind, json.dumps(params), est, weight, pool, desc,
+                                             time.time())).lastrowid
+        row = conn.execute("SELECT value FROM settings WHERE key = 'schedule'").fetchone()
+        sched = json.loads(row["value"]) if row else _default_schedule()
+        for wd in KIM_DAYS:
+            if str(wd) in sched:
+                sched[str(wd)]["core"] = sched[str(wd)].get("core", []) + [aid]
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('schedule', ?)", (json.dumps(sched),))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('kim_added', 'true')")
         conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_pending', 'true')")
     # v4.9: Garmin activity is its own category (and lock), outside the study time.
     conn.execute("UPDATE activities SET category = 'exercise' WHERE kind = 'garmin'")

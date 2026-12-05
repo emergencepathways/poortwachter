@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (__version__, actions, alerts, config, db, events, fitness, grammar, homework, ical, oefenen, play, pto,
                roster,
-               reserve, speech, vacation, weather,
+               reserve, sitewatch, speech, vacation, weather,
                textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
@@ -578,6 +578,19 @@ def api_reveal(h, m):
 @route("POST", r"/api/tasks/(\d+)/check")
 def api_check(h, m):
     return actions.check(int(m.group(1)))
+
+
+@route("GET", r"/api/tasks/(\d+)/watch")
+def api_watch(h, m):
+    return sitewatch.status(actions._today_task(int(m.group(1))))
+
+
+@route("POST", r"/api/tasks/(\d+)/watch_manual")
+def api_watch_manual(h, m):
+    t = actions._today_task(int(m.group(1)))
+    if not t["params"].get("watch"):
+        raise actions.ActionError("Not a watch timer.")
+    return sitewatch.use_manual(t)
 
 
 @route("POST", r"/api/tasks/(\d+)/beat")

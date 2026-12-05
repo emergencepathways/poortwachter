@@ -12,7 +12,8 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
   `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `reserve.py` (earned play time), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises), `homework.py` (italki homework: checklist, the
-  teacher's Google Doc), `vacation.py` (vacation mode: the vacation bank), `wowlink.py` (the WoW addon in `wow/Poortwachter`: installs it, writes its Data.lua,
+  teacher's Google Doc), `vacation.py` (vacation mode: the vacation bank), `sitewatch.py` (watch timers: a timer that counts while a
+  course video plays, via MPRIS + window titles), `wowlink.py` (the WoW addon in `wow/Poortwachter`: installs it, writes its Data.lua,
   applies + time requests from its SavedVariables).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
@@ -108,6 +109,11 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   the rest as room opens. Login on vacation: normal roster + gate, only the pre-vacation reserve usable. Days the
   computer was off: Boekenwurm connection_history (its migration 0017, 62 days), Anki finished_decks_on (revlog
   replay), Garmin synced back (vacation.sync_from).
+  Watch timers (sitewatch.py, params.watch = a SITES key; Learn Dutch with Kim, 20 min Tue + Thu): no start button;
+  the watchdog probes every 15 s while one is todo today (gdbus MPRIS in her session; window titles via xprop only
+  when the playing media has no address or a video host's); counts when the browser plays the site's media, each
+  playing probe after a playing probe adds the gap, max 30 s; paused / other media / site closed = nothing. "Use the
+  ordinary timer today" (progress.manual) = the usual panel timer. Then a 10-word Dutch note.
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,
   databases or keys (see .gitignore). Tests use invented exercises (tests/test_v4.py).

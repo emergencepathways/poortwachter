@@ -114,6 +114,8 @@ def beat(task_id, running=True):
     t = _today_task(task_id)
     if t["kind"] != "timer":
         raise ActionError("Not a timer task.")
+    if t["params"].get("watch") and not t["progress"].get("manual"):
+        raise ActionError("This timer runs by itself while a lesson plays (sitewatch.py).")
     prog = t["progress"]
     now = time.time()
     last = prog.get("last_beat")

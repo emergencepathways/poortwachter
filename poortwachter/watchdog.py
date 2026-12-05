@@ -222,6 +222,11 @@ class Watchdog(threading.Thread):
             wowlink.tick(user, announce=lambda m: alerts.say_added(run_as_user, user, m))
         except Exception as e:  # noqa: BLE001 — the lock never depends on it
             db.log("wow-error", repr(e)[:300])
+        try:  # watch timers: a lesson video playing in the browser (Learn Dutch with Kim)
+            from . import sitewatch
+            sitewatch.tick(user)
+        except Exception as e:  # noqa: BLE001 — the lock never depends on it
+            db.log("watch-error", repr(e)[:300])
         state = roster.lock_state()
         self.pace(user, state["day"])
         p = state.get("play") or {}

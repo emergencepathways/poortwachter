@@ -2,6 +2,18 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.28.0] - 2026-12-05
+
+### Added
+- Learn Dutch with Kim: a 20-minute study task on Tuesday and Thursday (editable in Plan). Its timer has no start
+  button: it counts by itself while a lesson video plays in your browser and stops when you pause, another tab
+  plays something else, or the course isn't open. Poortwachter checks every 15 seconds what the browser reports
+  playing (the same signal as your media keys) and that it's the course: its address, or a title with "Learn Dutch
+  with Kim". The panel shows what it sees and doesn't need to stay open. Then a short note in Dutch on what you
+  watched. If your browser doesn't report what it plays, "Use the ordinary timer today" switches that day's task
+  to the usual timer.
+- The installer adds `libglib2.0-bin` and `x11-utils` (gdbus, xprop) when they're missing.
+
 ## [4.27.0] - 2026-12-05
 
 ### Added

@@ -444,3 +444,8 @@ kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bot
 .fbar.vac.future i { background: transparent; }
 .fbar.vac span { color: #2bb3a3; }
 .vacline { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(43, 179, 163, .12); }
+
+/* watch timers (sitewatch.py) */
+.watchstate { margin: 10px 0 4px; }
+.watchstate[data-state="playing"] b { color: #2bb37a; }
+.watchstate[data-state="unavailable"] b, .watchstate[data-state="elsewhere"] b { color: #e0a040; }

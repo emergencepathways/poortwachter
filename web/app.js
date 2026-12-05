@@ -884,7 +884,65 @@ function panelCheck(t) {
 }
 
 // -- timer
+// A watch timer (sitewatch.py): counts by itself while a lesson video plays in the browser.
+const WATCH_STATE = {
+  playing: ['▶', 'Counting: a lesson is playing'],
+  paused: ['⏸', 'The course is open, but no video is playing'],
+  elsewhere: ['🔇', 'Something else is playing, not the course'],
+  closed: ['○', 'Open a lesson and press play'],
+  waiting: ['…', 'Looking (every 15 seconds)'],
+  unavailable: ['⚠', 'Poortwachter can\'t see what your browser plays'],
+};
+function panelWatch(t) {
+  const p = t.params;
+  const need = p.minutes * 60;
+  let iv = null;
+  openPanel(`${panelHead(t)}
+    <p><a class="btn" href="${esc(p.url)}" target="_blank" rel="noopener">Open ${esc(p.site)} ↗</a></p>
+    <div class="card">
+      <div class="clock" id="clock">${fmtClock(need)}</div>
+      <div class="bar"><span id="tbar" style="width:0%"></span></div>
+      <p id="wstate" class="watchstate" style="text-align:center"></p>
+      <p class="hint" style="text-align:center">No start button: the timer counts by itself while a lesson video plays in your browser, and stops when you pause. This panel doesn't need to stay open.</p>
+    </div>
+    <div class="card" id="notebox" hidden>
+      <label for="note">${esc(p.note_prompt)}</label>
+      <textarea id="note" lang="nl" spellcheck="true" placeholder="Schrijf in het Nederlands…"></textarea>
+      <div class="wordcount" id="wc">0 / ${p.note_words} woorden</div>${grammarBox('#note')}
+      <button class="big warm" id="finish" style="margin-top:10px">Finish task</button>
+    </div>
+    <details class="card"><summary>Not counting while a video plays?</summary>
+      <p class="muted">Poortwachter asks your desktop which browser tab is playing media (the same signal your media keys use) and checks that it's the course. Play the video in the browser window where the lesson is the open tab. If your browser doesn't announce what it plays, use the ordinary timer for today: it counts while this panel is open.</p>
+      <button class="ghost small" id="manual">Use the ordinary timer today</button></details>`);
+  const draw = (r) => {
+    const secs = Math.min(r.seconds, need);
+    $('#clock').textContent = fmtClock(Math.max(need - r.seconds, 0));
+    $('#tbar').style.width = (secs / need * 100) + '%';
+    const [icon, text] = WATCH_STATE[r.state] || WATCH_STATE.waiting;
+    $('#wstate').innerHTML = `<b>${icon} ${esc(text)}</b>${r.title && r.state === 'playing' ? `<br><span class="muted">${esc(r.title)}</span>` : ''}${r.why ? `<br><span class="muted">${esc(r.why)}</span>` : ''}`;
+    $('#wstate').dataset.state = r.state;
+    if (r.seconds >= need) $('#notebox').hidden = false;
+  };
+  const poll = async () => { try { draw(await api(`/api/tasks/${t.id}/watch`)); } catch (e) { /* the next poll tries again */ } };
+  poll(); iv = setInterval(poll, 5000);
+  $('#note').oninput = (e) => { $('#wc').textContent = `${wordCount(e.target.value)} / ${p.note_words} woorden`; };
+  wireGrammar();
+  $('#finish').onclick = (e) => guard(async () => {
+    await post(`/api/tasks/${t.id}/finish_timer`, { note: $('#note').value });
+    toast('Goed gedaan!'); await loadState(); closePanel();
+  }, e.target);
+  $('#manual').onclick = (e) => guard(async () => {
+    if (!confirm('Use the ordinary timer for today\'s task? It counts while Poortwachter\'s panel is open, like the other timers.')) return;
+    await post(`/api/tasks/${t.id}/watch_manual`);
+    clearInterval(iv); await loadState();
+    const fresh = S.state.today.tasks.find((x) => x.id === t.id) || t;
+    panelTimer(fresh);
+  }, e.target);
+  panelCleanup = () => clearInterval(iv);
+}
+
 function panelTimer(t) {
+  if (t.params.watch && !(t.progress || {}).manual) return panelWatch(t);
   const p = t.params;
   const need = p.minutes * 60;
   let secs = (t.progress || {}).seconds || 0;
