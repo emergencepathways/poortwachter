@@ -325,6 +325,29 @@ def summary(day):
     return r
 
 
+def history(first, last):
+    """Earlier days' numbers (vacation mode): one dict per day, the same fields as summary(), from Boekenwurm's
+    connection_history (its migration 0017: the last 62 days, 31 per call). Raises BWError when it can't."""
+    token = _pair_token()
+    if not token:
+        raise BWError("Pair Poortwachter with Boekenwurm in Settings first.")
+    out, d = [], first
+    while d <= last:
+        end = min(last, (dt.date.fromisoformat(d) + dt.timedelta(days=30)).isoformat())
+        try:
+            r = call_rpc("connection_history", {"p_token": token, "p_first": d, "p_last": end, "p_tz": _zone_name(),
+                                                "p_start_hour": config.RESET_HOUR})
+        except BWError as e:
+            if " 404" in str(e) or "PGRST202" in str(e):
+                raise BWError("This Boekenwurm doesn't share earlier days yet (its migration 0017).") from None
+            raise
+        if isinstance(r, dict) and r.get("error"):
+            raise BWError(r.get("message") or "Boekenwurm didn't share earlier days.")
+        out += [x for x in (r or {}).get("days") or [] if isinstance(x, dict) and x.get("day")]
+        d = (dt.date.fromisoformat(end) + dt.timedelta(days=1)).isoformat()
+    return out
+
+
 def _token():
     url, key = _conf()
     s = db.get_setting("bw_session") or {}

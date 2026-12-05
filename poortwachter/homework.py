@@ -114,11 +114,16 @@ def default_due(today=None):
     return max(start, _add(lesson, -1)) if lesson else _add(start, 6)
 
 
+def _off(day):
+    """No homework asked: a free day, or a vacation day (vacation.py: no requirement, nothing carried over)."""
+    from . import pto, vacation
+    return pto.is_free(day) or vacation.on(day)
+
+
 def _work_days(start, end):
-    from . import pto
     days, d = [], start
     while d <= end:
-        if not pto.is_free(d):
+        if not _off(d):
             days.append(d)
         d = _add(d, 1)
     return days
@@ -269,9 +274,8 @@ def review_queue(day=None):
 
 def has_review(day):
     """Whether `day` gets the italki homework task: homework from a book that has started by then, with exercises
-    left (as things stand now)."""
-    from . import pto
-    return not pto.is_free(day) and bool(review_queue(day))
+    left (as things stand now). Not on free days or vacation days."""
+    return not _off(day) and bool(review_queue(day))
 
 
 def review_row(day, minutes=None, position=900):
@@ -328,16 +332,15 @@ def set_minutes(task_id, minutes):
 def add_today(day):
     """Called when today's roster is frozen. Homework from a book: one "italki huiswerk" task (20 minutes, or what
     was planned), only while exercises are left. Checklist homework (no exercises): a task per homework with today's
-    share."""
-    from . import pto
+    share. Nothing on free days or vacation days."""
     conn = db.connect()
     t = _review_task(day)
-    if pto.is_free(day) or not review_queue(day):
+    if _off(day) or not review_queue(day):
         if t and t["status"] != "done":
             conn.execute("DELETE FROM tasks WHERE id = ?", (t["id"],))
     elif not t:
         roster._insert_task(review_row(day))
-    if pto.is_free(day):
+    if _off(day):
         return []
     s = settings()
     ids = []

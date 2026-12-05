@@ -296,9 +296,11 @@ def generate_tasks(day, rng=None):
     for j, t in enumerate(picked):
         out.append(_task_row(day, t["activity"], "random", pos, mystery=j in mystery_idx))
         pos += 1
-    from . import homework
+    from . import homework, vacation
     if homework.has_review(day):  # italki homework from a book: 20 minutes a day while exercises are left
         out.append(homework.review_row(day, position=900))
+    if vacation.on(day):  # vacation: no exercise lock (the weekly goal handles it)
+        out = [t for t in out if t["category"] != "exercise"]
     return out
 
 
@@ -341,7 +343,7 @@ def _category_minutes(day):
 
 
 def _freeze_with_carryover(day):
-    from . import pto
+    from . import pto, vacation
     conn = db.connect()
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -351,7 +353,10 @@ def _freeze_with_carryover(day):
             return
         _sync_events(day)
         prev = _previous_work_day(day, seen_only=True)
-        if prev and not pto.is_free(day):
+        if vacation.on(day):  # a roster planned before the vacation was set: no exercise or homework on it
+            conn.execute("DELETE FROM tasks WHERE day = ? AND status != 'done' AND (category = 'exercise' "
+                         "OR source = 'homework')", (day,))
+        if prev and not pto.is_free(day) and not vacation.on(day) and not vacation.on(prev):
             unfinished = conn.execute(
                 "SELECT * FROM tasks WHERE day = ? AND counts = 1 AND status != 'done' AND source != 'event' "
                 "AND category != 'exercise' "  # missed exercise is the weekly goal's business, not carried over
@@ -679,6 +684,11 @@ def complete(task_id, evidence):
     return st
 
 
+def _vacation(day):
+    from . import vacation
+    return vacation.on(day)
+
+
 def history(days=30):
     from . import pto
     conn = db.connect()
@@ -688,6 +698,8 @@ def history(days=30):
         unlock = conn.execute("SELECT reason FROM unlocks WHERE day = ?", (r["day"],)).fetchone()
         done = sum(1 for x in rows if x["status"] == "done")
         free = pto.free_source(r["day"])
+        if not free and _vacation(r["day"]):
+            free = "vacation"  # paused, like a free day
         if not free and db.get_setting("offline_days") != "missed" and was_offline(r["day"]):
             free = "offline"  # the computer was off all day: paused, like a free day
         out.append({"day": r["day"], "done": done, "total": len(rows), "free": free,

@@ -437,3 +437,10 @@ kbd { font: inherit; font-size: .85em; border: 1px solid var(--line); border-bot
 .hwnext { margin: 6px 0 4px; padding-left: 22px; }
 .hwtable td { vertical-align: middle; }
 .chip.err { color: var(--bad, #c0392b); } .chip.ok { color: var(--good); }
+
+/* vacation mode */
+.card.vacation { border-left: 4px solid #2bb3a3; }
+.fbar.vac i { background: #2bb3a3; }
+.fbar.vac.future i { background: transparent; }
+.fbar.vac span { color: #2bb3a3; }
+.vacline { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(43, 179, 163, .12); }

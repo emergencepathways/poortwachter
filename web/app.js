@@ -301,6 +301,7 @@ async function viewToday() {
     ${P.phase === 'play' && !P.asked && P.reserve >= P.extend_cost ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your ${P.earned > 3600 ? playLen(P.earned) + ' are' : 'hour is'} open. Add time from your reserve?</h2>
       <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. ${P.extend_cost > 1 ? '<b>Play has started, so adding now costs double</b> (+15 min costs 30).' : 'Added now, it costs minute for minute; once you start playing, adding costs double.'} You play the ${P.earned > 3600 ? playLen(P.earned) : 'hour'} itself first. Added time you don't play comes back at 02:00: all of it if you played less than that, otherwise minus 5 %.</p>
       <div class="row">${[15, 30, 60].filter((m) => m * P.extend_cost <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min${P.extend_cost > 1 ? ` (costs ${m * P.extend_cost})` : ''}</button>`).join('')}${Math.floor(P.reserve / P.extend_cost) >= 1 ? `<button data-extend="${Math.floor(P.reserve / P.extend_cost)}">All (+${fmtMin(Math.floor(P.reserve / P.extend_cost))})</button>` : ''}<button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
+    ${vacationBanner(S.state.vacation)}
     ${reserveCard(P)}
     ${S.state.fitness_setup && !S.state.fitness_setup.set_up && !S.state.fitness_setup.dismissed ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">🏃 Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><div class="row"><button id="fit-go">Set it up</button><button class="ghost small" id="fit-later">Not now</button></div></div></div>` : ''}
     ${S.state.fitness ? activityCard(S.state.fitness) : ''}
@@ -353,7 +354,7 @@ function gateCard(P, gating) {
   P.left_min = left;
   if (planned <= P.gate && !P.can_skip) return '';
   return `<div class="card gatecard"><h2 style="margin:0 0 4px">⏩ Today's plan: ${fmtMin(planned)} of study <span class="muted" style="font-weight:500;font-size:.9rem">(the gate is ${P.gate} min${P.gate < 90 ? ' on weekends' : ''})</span></h2>
-    <p class="muted" style="margin:0">${P.over ? `Finish all of it and the <b>${fmtMin(P.over)}</b> planned over the gate go into your reserve, 1 for 1 (tasks added today don't count). ` : ''}Or, once ${P.gate} minutes are done, skip the rest and open Steam sooner: skipped tasks are dropped, with no reserve time for them.</p>
+    <p class="muted" style="margin:0">${P.over ? `Finish all of it and the <b>${fmtMin(P.over)}</b> planned over the gate go into your ${S.state.vacation && S.state.vacation.today ? 'vacation bank' : 'reserve'}, 1 for 1 (tasks added today don't count). ` : ''}Or, once ${P.gate} minutes are done, skip the rest and open Steam sooner: skipped tasks are dropped, with no reserve time for them.</p>
     <div class="row" style="margin-top:8px">${P.can_skip ? `<button class="warm" id="skip-rest">Skip the rest (${fmtMin(left)}) and open Steam</button>` : `<span class="hint">${fmtMin(P.done_min || 0)} of ${P.gate} min done so far.</span>`}</div></div>`;
 }
 
@@ -521,6 +522,11 @@ function activityCard(F) {
   const bars = F.per_day.map((d, i) => {
     const icons = [...new Set(d.types || [])].map((t) => `<span title="${esc(actName(t))}">${actIcon(t)}</span>`).join('');
     const capTip = F.long_cap != null && g.on && !d.future ? ` · counts up to ${d.cap}${d.long ? ' (long day)' : ''}: ${d.counted} counted${d.free ? `, ${d.free} toward play` : ''}` : '';
+    if (d.vacation) {
+      const vt = `${d.day}: vacation${d.minutes ? ` · ${d.minutes} min → play time` : ''}`;
+      return `<div class="fbar vac ${d.day === today ? 'today' : ''} ${d.future ? 'future' : ''}" title="${esc(vt)}">
+      <em class="ficons">🌴${icons}</em><i style="height:${pct(d.minutes)}%"></i><span>${days[i]}</span><b>${d.minutes || (d.future ? '' : 0)}</b></div>`;
+    }
     const tip = `${d.day}: ${d.minutes} min${capTip}${d.types && d.types.length ? ' (' + d.types.map(actName).join(', ') + ')' : ''}${d.paid ? `, ${d.paid} made up last week` : ''}${g.on && !d.future ? `, ${d.counted} counted` : ''}${d.projected ? ` · plan: about ${d.projected} min` : ''}${d.rest_planned ? ' · rest day planned' : ''}${plan && (d.can_rest || d.rest_planned) ? ` · click to ${d.rest_planned ? 'unplan the rest day' : 'plan a rest day'}` : ''}`;
     const click = plan && (d.can_rest || d.rest_planned) ? ` data-rest-day="${d.day}" data-rest="${d.rest_planned ? 0 : 1}" role="button" tabindex="0"` : '';
     const body = d.rest_planned ? '<i class="rest">🛌</i>'
@@ -533,10 +539,12 @@ function activityCard(F) {
   const rest = F.rest_taken ? `You've had your rest day (${dayName(F.rest_day)}).` : F.assumed_rest ? 'One of these days is still your rest day.' : 'No room left for a rest day this week.';
   const planned = (F.rest_planned || []).length ? ` Also resting: ${F.rest_planned.map(dayName).join(', ')}.` : '';
   const n = F.active_days_left;
+  const V = F.vacation;
+  const vline = V && g.on ? `<p class="vacline">🌴 <b>Vacation days this week: ${V.minutes} of ${V.target} minutes</b>${V.reached ? ` · reward earned: <b>${fmtMin(V.bonus)}</b> of play after the vacation` : ` · reach it for <b>${fmtMin(V.bonus)}</b> of play after the vacation`}. Nothing is required on those days, and every activity minute there pays play time (not the goal below).</p>` : '';
   let line;
   if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Beweging → Garmin.</p>`;
-  else if (F.remaining <= 0) line = `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes. Goed bezig!</p>`;
-  else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week. ${n ? `About <b>${F.need_per_day} min a day</b> for the ${n} workout day${n === 1 ? '' : 's'} left${F.today_done ? ' after today' : ''}.` : 'No workout days left in the plan.'} ${rest}${planned}</p>
+  else if (F.remaining <= 0) line = g.minutes === 0 ? '' : `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes${g.vacation_days ? ' (the days outside the vacation)' : ''}. Goed bezig!</p>`;
+  else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week${g.vacation_days ? ` <span class="muted">(the ${7 - g.vacation_days} day${7 - g.vacation_days === 1 ? '' : 's'} outside the vacation: ${g.minutes} of the ${g.full})</span>` : ''}. ${n ? `About <b>${F.need_per_day} min a day</b> for the ${n} workout day${n === 1 ? '' : 's'} left${F.today_done ? ' after today' : ''}.` : 'No workout days left in the plan.'} ${rest}${planned}</p>
     <p class="muted">At most ${g.daily_cap} minutes count per day${F.long_cap ? `, one long day up to ${F.long_cap}` : ''}, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}${F.today_done ? '; a second workout today simply lowers what the other days need' : ''}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
   const warn = !F.reachable && g.on && F.remaining > 0 ? `<div class="card err" style="margin:8px 0 0">With at most ${g.daily_cap} minutes a day, ${g.minutes} is out of reach this week. Do what you can: the rest will be owed next week.</div>`
     : F.behind ? `<div class="card err" style="margin:8px 0 0">⚠ Behind the pace: ${F.total} minutes so far, ${F.expected_by_today} expected by today. Spread it out: Sunday can only count ${g.daily_cap}.</div>` : '';
@@ -549,9 +557,9 @@ function activityCard(F) {
       <p class="hint">For planning only: nothing locks or unlocks. ${F.rest_taken ? '' : 'These come on top of your usual rest day. '}You can rest as long as the other days can still reach ${g.minutes} (at most ${g.daily_cap} a day).</p></div>` : '';
   return `<div class="card activity">
     <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Beweging →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
-    ${g.on ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
+    ${g.on && g.minutes ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
     ${longPicker(F)}
-    <div class="fchart"><div class="fbars-wrap"><div class="fbars">${bars}</div>${plan && F.need_per_day ? '<p class="hint fleg"><i class="proj"></i> about what each day ahead needs</p>' : ''}</div>${planner}</div>${line}${warn}${owed}
+    <div class="fchart"><div class="fbars-wrap"><div class="fbars">${bars}</div>${plan && F.need_per_day ? '<p class="hint fleg"><i class="proj"></i> about what each day ahead needs</p>' : ''}</div>${planner}</div>${vline}${line}${warn}${owed}
     <div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div>${sync}</div>`;
 }
 
@@ -704,10 +712,24 @@ function prefCard(p, i, n) {
 function playLen(sec) { return (sec || 3600) >= 7200 ? `${Math.round((sec || 3600) / 3600)} hours` : '1 hour'; }
 
 // -- the reserve of play time (earned by doing more than asked; offered when an hour opens)
+// Vacation mode: a banner on Today, on vacation days and the day before one starts.
+function vacationBanner(V) {
+  if (!V) return '';
+  const cur = V.vacations.find((v) => v.status === 'now');
+  if (cur) {
+    return `<div class="card vacation"><h2 style="margin:0 0 4px">🌴 Vakantie <small class="muted" style="font-weight:500">until ${esc(fmtDate(cur.end))}</small></h2>
+      <p style="margin:0">Nothing is required, and nothing carries over. Logged in anyway? Today's study still opens Steam as usual, but only the reserve from before the vacation (${fmtMin(V.reserve)}) can be added to play.</p>
+      <p class="muted" style="margin:6px 0 0">Vacation bank: <b>${fmtMin(V.held)}</b>, released when the vacation is over. Extra study counts <b>1.5×</b> with no daily limits; every activity minute pays play time.</p></div>`;
+  }
+  const next = V.vacations.find((v) => v.status === 'ahead' && v.start === S.state.tomorrow.day);
+  return next ? `<div class="card vacation"><p style="margin:0">🌴 Your vacation starts tomorrow and runs until ${esc(fmtDate(next.end))}. Fijne vakantie!</p></div>` : '';
+}
+
 function reserveCard(P) {
-  const on = S.state.playtime_on || P.phase || S.state.reserve;
+  const V = S.state.vacation || {};
+  const on = S.state.playtime_on || P.phase || S.state.reserve || V.held;
   if (!on) return '';
-  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b> <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve >= P.extend_cost ? ` · <a href="#" id="extend-more">add some to this hour${P.extend_cost > 1 ? ' (costs double now)' : ''}</a>` : ''}</span></summary>
+  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b>${V.held ? ` <span class="chip">🌴 + ${fmtMin(V.held)} in the vacation bank</span>` : ''} <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve >= P.extend_cost ? ` · <a href="#" id="extend-more">add some to this hour${P.extend_cost > 1 ? ' (costs double now)' : ''}</a>` : ''}</span></summary>
     <div id="reserve-detail"><p class="hint">Loading…</p></div></details>`;
 }
 
@@ -735,8 +757,10 @@ async function wireReserve() {
       ${row('Garmin activity', t.activity, '–', 'set in Beweging → fitness plan')}
       <tr><td>Banked round</td><td>${t.banked ? '<b>+90</b>' : '–'} / 90 min</td><td class="muted">once a day, in play-time mode</td></tr>
     </tbody></table>
+    ${R.vacation ? '<p class="hint"><b>🌴 Vacation day:</b> today\'s earnings go to the vacation bank at 1.5× for study, with no daily limits (the limits above don\'t apply).</p>' : ''}
+    ${R.held ? `<p class="hint">Vacation bank: <b>${fmtMin(R.held)}</b>. It moves into the reserve when the vacation is over, as far as the 6 hours allow; the rest follows as soon as there's room.</p>` : ''}
     <p class="hint">Up to 6 hours. When an hour opens you can add reserve time minute for minute; once you've started playing, adding costs double. You play the earned time itself first (1 hour; 2 for the first on a Saturday or Sunday); added time you don't play comes back at 02:00, all of it if you played less than that, otherwise minus 5 %. A missed weekly activity goal empties the reserve.</p>
-    ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${esc(l.label)}${['anki_deck', 'use', 'refund'].includes(l.kind) && l.note ? ` <span class="muted">${esc(l.note.replace(/^\d{4}-\d\d-\d\d#\d+ · /, ''))}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+    ${R.ledger.length ? `<details><summary>History</summary><table class="oef-table"><tbody>${R.ledger.map((l) => `<tr><td><small>${esc(l.day)}</small></td><td>${l.minutes > 0 ? '+' : ''}${l.minutes} min</td><td>${l.held && l.minutes > 0 ? '🌴 ' : ''}${esc(l.label)}${['anki_deck', 'use', 'refund'].includes(l.kind) && l.note ? ` <span class="muted">${esc(l.note.replace(/^\d{4}-\d\d-\d\d#\d+ · /, ''))}</span>` : ''}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
 }
 
 // -- play-time mode: today's extra rounds (90+ minutes each, today only, editable while they wait)
@@ -2105,7 +2129,7 @@ async function viewHistory() {
   $('#view').innerHTML = `
     <div class="section-title"><h1>History</h1><span class="muted">Emergency keys used in the last 30 days: <b>${S.state.emergency_30d}</b></span></div>
     <div class="card"><h2>Last 3 weeks</h2>
-      <div class="heat">${H.map((h) => `<div class="${h.free ? 'free' : h.complete ? 'full' : h.done ? 'part' : ''} ${h.emergency ? 'em' : ''}" title="${h.emergency ? 'emergency key used' : h.free === 'offline' ? 'computer off: paused' : h.free ? 'free day' : ''}">
+      <div class="heat">${H.map((h) => `<div class="${h.free ? 'free' : h.complete ? 'full' : h.done ? 'part' : ''} ${h.emergency ? 'em' : ''}" title="${h.emergency ? 'emergency key used' : h.free === 'offline' ? 'computer off: paused' : h.free === 'vacation' ? 'vacation: paused' : h.free ? 'free day' : ''}">
         <b>${h.free === 'offline' ? '⏸' : h.free ? '🏖️' : `${h.done}/${h.total}`}</b>${esc(dayNl(h.day).slice(0, 2))} ${esc(h.day.slice(5))}</div>`).join('')}</div>
       <p class="hint">Green = all done · orange = partly · blue 🏖️ = free day · dashed red = emergency key.</p></div>
     <div class="grid2">
@@ -2123,6 +2147,38 @@ async function viewHistory() {
 
 // ------------------------------------------------------------------ SETTINGS
 
+function vacationSettings(V) {
+  if (!V) return '';
+  const label = { bw_cards: 'Boekenwurm cards', bw_pages: 'pages', bw_diary: 'diary', anki_deck: 'Anki decks', bonus_task: 'bonus tasks', activity: 'activity', vacation_week: 'activity-week reward', banked: 'banked rounds', over_plan: 'planned over the gate' };
+  const rows = V.vacations.map((v) => `<tr><td style="white-space:normal"><b>${esc(fmtDate(v.start))}</b> – <b>${esc(fmtDate(v.end))}</b> <span class="muted">· ${v.days} day${v.days === 1 ? '' : 's'}</span>
+      ${v.status === 'now' ? ' <span class="chip">now</span>' : v.status === 'past' ? ' <span class="muted">· over</span>' : ''}
+      ${v.earned_total ? `<br><small class="muted">Earned: ${fmtMin(v.earned_total)} (${Object.entries(v.earned).map(([k, m]) => `${label[k] || k} ${m}`).join(', ')})</small>` : ''}
+      ${v.weeks.filter((w) => w.days[0] >= v.start).map((w) => `<br><small class="muted">Week of ${esc(fmtDate(w.week))}: ${w.minutes} of ${w.target} activity min on ${w.days.length} vacation day${w.days.length === 1 ? '' : 's'}${w.paid ? ` · +${fmtMin(w.bonus)} ✓` : ` · reward ${fmtMin(w.bonus)}`}</small>`).join('')}</td>
+      <td style="text-align:right">${v.status === 'ahead' ? `<button class="ghost small" data-vac-remove="${v.start}">Remove</button>` : v.status === 'now' && v.end > S.state.today.day ? '<button class="ghost small" id="vac-end">End today</button>' : ''}</td></tr>`).join('');
+  const err = Object.entries((V.catch_up || {}).errors || {}).map(([k, m]) => `<p class="hint err">${esc(k)}: ${esc(m)}</p>`).join('');
+  return `<div class="card" id="vacation-card">
+    <h2>🌴 Vacation mode</h2>
+    <p class="muted">For days away from the computer. Nothing is required on them and nothing carries over; they pause your chain like a free day, at no cost. Study you do anyway (Boekenwurm reading, cards and diary, Anki decks, bonus tasks) counts <b>1.5×</b> with no daily limits, and every Garmin activity minute pays play time at your usual ratio. Keep the weekly activity goal on vacation days for a big reward: <b>${fmtMin(V.week_bonus)}</b> a week (its share for part of a week). It all waits in the <b>vacation bank</b> until the vacation is over. If you log in anyway, today's study opens Steam as usual, but only the reserve from before the vacation can be added to play.</p>
+    ${rows ? `<table class="oef-table"><tbody>${rows}</tbody></table>` : ''}
+    <div class="row" style="margin-top:10px"><label>First day <input type="date" id="vac-start" min="${V.earliest}" value="${V.earliest}"></label>
+      <label>Last day <input type="date" id="vac-end-day" min="${V.earliest}" value="${V.earliest}"></label>
+      <button id="vac-add">Plan vacation</button></div>
+    <p class="hint">From tomorrow at the earliest (today never changes), up to ${V.max_days} days. The days outside the vacation still owe their share of the weekly activity goal. Days the computer stays off are counted afterwards from Boekenwurm (paired), Anki (once your phone has synced) and Garmin.${V.held ? ` Vacation bank now: <b>${fmtMin(V.held)}</b>.` : ''}</p>${err}
+  </div>`;
+}
+
+function wireVacation(again) {
+  if (!$('#vacation-card')) return;
+  $('#vac-start').onchange = () => { if ($('#vac-end-day').value < $('#vac-start').value) $('#vac-end-day').value = $('#vac-start').value; $('#vac-end-day').min = $('#vac-start').value; };
+  $('#vac-add').onclick = (e) => guard(async () => {
+    const start = $('#vac-start').value; const end = $('#vac-end-day').value;
+    if (!confirm(`Vacation from ${fmtDate(start)} to ${fmtDate(end)}? Nothing is required on those days; what you earn waits in the vacation bank until it's over.`)) return;
+    await post('/api/vacation', { start, end }); toast('Vacation planned. Fijne vakantie!'); again();
+  }, e.target);
+  $$('[data-vac-remove]').forEach((b) => { b.onclick = (e) => guard(async () => { if (!confirm('Remove this vacation? Those days go back to normal.')) return; await post('/api/vacation/remove', { start: b.dataset.vacRemove }); again(); }, e.target); });
+  if ($('#vac-end')) $('#vac-end').onclick = (e) => guard(async () => { if (!confirm('End the vacation today? Today stays a vacation day; from tomorrow the normal rules apply and the vacation bank moves into your reserve.')) return; await post('/api/vacation/end'); toast('Welkom terug!'); again(); }, e.target);
+}
+
 async function viewSettings() {
   await Promise.all([loadSettings(), loadActivities(), loadState()]);
   const s = S.settings;
@@ -2137,6 +2193,7 @@ async function viewSettings() {
           <select id="theme">${[['dark', 'Dark: very dark, easy on the eyes'], ['light', 'Light'], ['system', 'Follow Linux Mint (light or dark)']].map(([v, l]) => `<option value="${v}" ${s.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <p class="hint">Changes straight away. The app window's own title bar follows the next time you open it.</p>
         </div>
+        ${vacationSettings(S.state.vacation)}
         <div class="card">
           <h2>Study time</h2>
           <label for="tb-min">Textbook minutes per weekday</label>
@@ -2298,6 +2355,7 @@ async function viewSettings() {
     await post('/api/settings', { theme: e.target.value });
     toast('Theme saved.');
   });
+  wireVacation(viewSettings);
   $('#st-save').onclick = (e) => guard(async () => {
     await post('/api/settings', { textbook_minutes: Math.max(20, +$('#tb-min').value || 20), textbook_hardcore: $('#tb-hard').checked, ramp: { enabled: $('#ramp-on').checked }, offline_days: $('#off-days').value, oefenen_nl_screenshot: $('#oefnl-shot').value, italki_homework: { doc: $('#hw-doc').value.trim(), minutes: +$('#hw-min').value || 20, min_per_item: +$('#hw-per').value || 10, deck: $('#hw-deck').value.trim() } });
     toast('Saved. Days from tomorrow follow it.'); viewSettings();

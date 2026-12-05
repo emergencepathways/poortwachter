@@ -12,14 +12,15 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   on 127.0.0.1:7623), `__main__.py` (CLI), `ical.py` (calendar import → sessions, the plan as a local feed),
   `grammar.py` (LanguageTool hints), `play.py` (play-time mode: Steam by the hour), `alerts.py` (warnings heard over a fullscreen game), `reserve.py` (earned play time), `fitness.py` (Garmin Personal API: daily task, weekly goal, rewards), `weather.py` (Open-Meteo forecast + surf → activity suggestion), `diary.py` (Boekenwurm's 20 diary prompts), `oefenen.py` (the exercise bank,
   one question at a time, the timer rules), `speech.py` (local Whisper for speaking exercises), `homework.py` (italki homework: checklist, the
-  teacher's Google Doc), `wowlink.py` (the WoW addon in `wow/Poortwachter`: installs it, writes its Data.lua,
+  teacher's Google Doc), `vacation.py` (vacation mode: the vacation bank), `wowlink.py` (the WoW addon in `wow/Poortwachter`: installs it, writes its Data.lua,
   applies + time requests from its SavedVariables).
 - Boekenwurm: connected through Boekenwurm's Connected apps (its `docs/CONNECTED_APPS.md`, migrations 0013-0015) by
   a browser handoff with PKCE: `/boekenwurm/connect` → `link_start()` (only the configured Boekenwurm address; the
   verifier stays in memory) → Boekenwurm, where the owner clicks Allow → `/boekenwurm/linked` → `link_finish()`
   (state must be ours; `connect.json`, then `claim_app_link(code, verifier)` → token). Then it calls
   `connection_summary(p_token, p_day, p_tz, p_start_hour=2)` for today only (`{error: pending|gone}` when not
-  allowed / gone). Boekenwurm stores nothing for Poortwachter: no calendar. Boekenwurm will remove Connected apps
+  allowed / gone), and `connection_history(p_token, p_first, p_last, p_tz, p_start_hour)` for earlier days (vacation
+  mode; its migration 0017: ≤ 31 days a call, 62 days back; card review times logged only while connected). No calendar. Boekenwurm will remove Connected apps
   before its public release (its `docs/PRELAUNCH.md`), so Boekenwurm tasks must fail with a clear message, never
   break the roster. The older email-code sign-in is a fallback only.
 - `web/`: plain HTML/CSS/JS, no build step, works offline.
@@ -97,6 +98,16 @@ A personal Linux Mint app that keeps Steam closed until the owner's daily Dutch 
   top speed, waves/swell/period/water. Daily reminder from 09:00, also before the goal starts. Weather (weather.py):
   Open-Meteo forecast + marine API, no key, credited in the UI; her ordered activity preferences pick the suggestion. The emergency key still opens the day (she
   may limit its uses in this mode later).
+  Vacation mode (vacation.py, setting `vacations`, from tomorrow, ≤ 60 days, end early = today stays): nothing
+  required, no carryover in or out, paused like a free day (no PTO, ramp, missed day), no homework (shares skip
+  it), no exercise tasks, no activity lock. Earnings on vacation days → the vacation bank (reserve_ledger.held = 1,
+  no cap): study 1.5 × with no daily limits (90 cards, pages, BW diary = half its time, Anki decks, bonus tasks);
+  Garmin all minutes × ratio, no cap; banked/over_plan as usual. Activity goal: the week owes only its non-vacation
+  share (ceil(goal × (7 − v) ÷ 7)); vacation-day minutes don't count toward it; reaching ceil(goal × v ÷ 7) on the
+  vacation days = 180 × v ÷ 7 minutes (once a week). Released into the reserve once not on vacation, up to its cap,
+  the rest as room opens. Login on vacation: normal roster + gate, only the pre-vacation reserve usable. Days the
+  computer was off: Boekenwurm connection_history (its migration 0017, 62 days), Anki finished_decks_on (revlog
+  replay), Garmin synced back (vacation.sync_from).
   Change them only when she asks, and update tests + CHANGELOG together.
 - The repo is public: never commit the textbook, sets files or exercise banks built from it, its audio, recordings,
   databases or keys (see .gitignore). Tests use invented exercises (tests/test_v4.py).

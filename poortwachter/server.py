@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import (__version__, actions, alerts, config, db, events, fitness, grammar, homework, ical, oefenen, play, pto,
                roster,
-               reserve, speech, weather,
+               reserve, speech, vacation, weather,
                textbook,
                verify_anki, verify_boekenwurm)
 from .config import CATEGORIES, KINDS
@@ -179,6 +179,7 @@ def api_state(h, m):
         "fitness": fitness.week_view(t) if fitness.key_set() or fitness.goal_for(fitness.week_start(t))["on"] else None,
         "reserve": reserve.balance(),
         "homework": homework.view(t),
+        "vacation": vacation.view(t),
         "playtime_on": play.on(t) or play.on(tm),
         "fitness_setup": {"set_up": bool(db.get_setting("fitness_goal")),
                           "dismissed": bool(db.get_setting("fitness_setup_dismissed"))},
@@ -1019,6 +1020,27 @@ def api_fitness_long_day(h, m):
     return fitness.set_long_day(str(h.json().get("choice", "auto")))
 
 
+@route("GET", r"/api/vacation")
+def api_vacation(h, m):
+    return vacation.view()
+
+
+@route("POST", r"/api/vacation")
+def api_vacation_add(h, m):
+    b = h.json()
+    return vacation.add(str(b.get("start", "")), str(b.get("end", "")))
+
+
+@route("POST", r"/api/vacation/end")
+def api_vacation_end(h, m):
+    return vacation.end_early()
+
+
+@route("POST", r"/api/vacation/remove")
+def api_vacation_remove(h, m):
+    return vacation.remove(str(h.json().get("start", "")))
+
+
 @route("POST", r"/api/fitness/rest")
 def api_fitness_rest(h, m):
     b = h.json()
@@ -1316,7 +1338,7 @@ class Handler(BaseHTTPRequestHandler):
         except HTTPError as e:
             self.send_json({"error": e.message}, e.status)
         except (roster.EditError, actions.ActionError, textbook.TextbookError, play.PlayError, fitness.FitnessError,
-                homework.HomeworkError,
+                homework.HomeworkError, vacation.VacationError,
                 weather.WeatherError,
                 verify_boekenwurm.BWError, events.EventError, pto.PTOError, grammar.GrammarError,
                 ical.ICalError, oefenen.OefenError, ValueError) as e:

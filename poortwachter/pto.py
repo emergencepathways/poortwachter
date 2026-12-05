@@ -61,7 +61,7 @@ def _day_complete(day):
 
 def process():
     """Settle every finished day since the last run (called often; cheap)."""
-    from . import roster
+    from . import roster, vacation
     today = roster.today()
     last = db.get_setting("pto_processed_through") or db.get_setting("installed_day") or today
     d = dt.date.fromisoformat(last) + dt.timedelta(days=1)
@@ -71,6 +71,8 @@ def process():
         day = d.isoformat()
         if is_free(day):
             pass  # a free day pauses the chain
+        elif vacation.on(day):
+            pass  # a vacation day too (vacation.py): no missed day, no PTO, no ramp change
         elif db.get_setting("offline_days") != "missed" and roster.was_offline(day):
             pass  # the computer was off all day: paused too (setting "offline_days": "pause" | "missed")
         elif _day_complete(day):

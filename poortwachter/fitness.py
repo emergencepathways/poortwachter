@@ -202,8 +202,11 @@ def auto_sync(force=False):
     info = db.get_setting("garmin_last_sync") or {}
     info["tried"] = time.time()
     db.set_setting("garmin_last_sync", info)
+    from . import vacation
+    first = _add(week_start(today), -7)
+    back = vacation.sync_from(today)  # a vacation's weeks, so they can be checked once it's over
     try:
-        sync(_add(week_start(today), -7), today)
+        sync(min(first, back) if back else first, today)
     except FitnessError as e:
         info["error"] = str(e)
         db.set_setting("garmin_last_sync", info)
@@ -325,9 +328,18 @@ def _clean_goal(g):
             "metric": g.get("metric") if g.get("metric") in METRICS else "activities", "lock": bool(g.get("lock", True))}
 
 
-def goal_for(week):
+def goal_for(week, vacation=True):
+    """The week's goal. With vacation days in the week (vacation.py) only the other days' share is owed: `minutes` is
+    that share (`full` the goal itself, `vacation_days` how many); the daily cap stays the goal's."""
     cur, nxt, nxt_from, _ = _goal_setting()
-    return nxt if nxt and week >= nxt_from else cur
+    g = nxt if nxt and week >= nxt_from else cur
+    if not vacation:
+        return g
+    from . import vacation as vac
+    n = len(vac.week_days_on(week))
+    if not n:
+        return g
+    return {**g, "full": g["minutes"], "vacation_days": n, "minutes": vac.required(g["minutes"], week)}
 
 
 def set_goal(new):
@@ -349,7 +361,8 @@ def set_goal(new):
 def goal_view():
     today = roster.today()
     s = db.get_setting("fitness_goal") or {}
-    return {"this_week": goal_for(week_start(today)), "next_week": goal_for(_add(week_start(today), 7)),
+    return {"this_week": goal_for(week_start(today), vacation=False),
+            "next_week": goal_for(_add(week_start(today), 7), vacation=False),
             "from": _add(week_start(today), 7), "set_up": bool(s), "penalty_tasks": PENALTY_TASKS,
             "penalty_min": PENALTY_MIN}
 
@@ -370,8 +383,11 @@ def long_day(week, g, raws):
         return None
     if c != "auto":
         return c
+    from . import vacation
     best = None
     for d in week_days(week):
+        if vacation.on(d):
+            continue
         if d in raws and raws[d] > g["daily_cap"] and (best is None or raws[d] > raws[best]):
             best = d
     return best
@@ -398,6 +414,7 @@ def _account(week, owed, g, through=None):
     (the long day's cap on the long day). Minutes that make up an earlier week don't count for this one. With the
     long-day rules a day stops counting once the week's goal is reached, and what doesn't count is `free` (it pays
     play rewards)."""
+    from . import vacation
     v2 = g.get("long_cap") is not None
     days = week_days(week)
     raws = {d: day_minutes(d, g["metric"]) for d in days if not (through and d > through)}
@@ -407,9 +424,13 @@ def _account(week, owed, g, through=None):
         cap = g["long_cap"] if d == long else g["daily_cap"]
         if d not in raws:
             per.append({"day": d, "minutes": 0, "paid": 0, "counted": 0, "future": True, "cap": cap,
-                        "long": d == long, "free": 0})
+                        "long": d == long, "free": 0, "vacation": vacation.on(d)})
             continue
         raw = raws[d]
+        if vacation.on(d):  # vacation: its minutes pay play time (reserve.earn_activity), not the goal
+            per.append({"day": d, "minutes": raw, "paid": 0, "counted": 0, "future": False, "cap": cap,
+                        "long": False, "free": 0, "vacation": True})
+            continue
         pay = min(raw, debt, cap)
         debt -= pay
         cnt = min(raw - pay, cap, max(0, g["minutes"] - counted)) if v2 else min(raw - pay, cap)
@@ -451,8 +472,9 @@ def ledger(today=None):
 def lock_check(day):
     """None, or why Steam stays shut: a missed week not made up yet, or a week that couldn't be checked. Also adds the
     missed week's extra study tasks (once)."""
-    if day != roster.today():
-        return None
+    from . import vacation
+    if day != roster.today() or vacation.on(day):
+        return None  # vacation: no activity lock (what's owed waits until it's over)
     led = ledger(day)
     if led["unknown"]:
         return {"reason": "unknown", "week": led["unknown"],
@@ -522,10 +544,10 @@ def _plan(day, start, g, total, per, idx, planned, extra_rest=0):
     One rest day is assumed until one is taken; planned rest days come on top of it. The assumed one is dropped
     when the days ahead can't hold what's left without it (at most the daily cap counts a day)."""
     first = idx + 1 if per[idx]["minutes"] > 0 else idx
-    ahead = [x["day"] for x in per[first:]]
+    ahead = [x["day"] for x in per[first:] if not x.get("vacation")]
     planned = [d for d in planned if d in ahead]
     past_rest = next((x["day"] for x in per[:idx]
-                      if x["minutes"] == 0 and x["day"] not in rest_plan(start)), None)
+                      if x["minutes"] == 0 and x["day"] not in rest_plan(start) and not x.get("vacation")), None)
     remaining = max(0, g["minutes"] - total)
     open_days = len(ahead) - len(planned) - extra_rest
     bonus = long_bonus(start, g, per, ahead)
@@ -551,6 +573,7 @@ def long_bonus(start, g, per, ahead):
 def week_view(day=None):
     """For the Today page and the reminder: this week day by day, the last 7 days, the pace, and the minutes a day
     still needed on the days ahead (see _plan). Before a goal starts, next week's goal is shown as a preview."""
+    from . import vacation
     day = day or roster.today()
     start = week_start(day)
     g, preview = goal_for(start), False
@@ -567,8 +590,9 @@ def week_view(day=None):
     today_counted = per[idx]["counted"]
     today_cap = per[idx].get("cap", g["daily_cap"])
     bonus = long_bonus(start, g, per, [x["day"] for x in per[idx + 1:]])
-    reachable = total + (today_cap - today_counted) + g["daily_cap"] * (6 - idx) + (bonus if idx < 6 else 0) \
-        >= g["minutes"]
+    later = sum(1 for x in per[idx + 1:] if not x.get("vacation"))
+    reachable = total + (0 if per[idx].get("vacation") else today_cap - today_counted) + g["daily_cap"] * later \
+        + (bonus if later else 0) >= g["minutes"]
     can_more = remaining > 0 and _plan(day, start, g, total, per, idx, p["planned"], extra_rest=1)["fits"]
     types = {}
     for a in db.connect().execute("SELECT day, type_key FROM fitness_activities WHERE day >= ? AND day <= ? "
@@ -593,7 +617,8 @@ def week_view(day=None):
             "expected_by_today": round(expected), "behind": behind, "reachable": reachable,
             "daily_cap": g["daily_cap"], "today_counted": today_counted, "rolling_7d": rolling,
             "rolling_avg": round(rolling / 7, 1), "ledger": led, "today": day_minutes(day, g["metric"]),
-            "key_set": key_set(), "last_sync": last.get("at"), "sync_error": last.get("error")}
+            "key_set": key_set(), "last_sync": last.get("at"), "sync_error": last.get("error"),
+            "vacation": vacation.fitness_week(start, day), "vacation_today": vacation.on(day)}
 
 
 def set_rest(day, rest):
@@ -631,6 +656,12 @@ def reminder(day=None):
     g = v["goal"]
     if not g["on"]:
         return None
+    if v["vacation_today"] and v["vacation"]:
+        f = v["vacation"]
+        return ("Activity on vacation", f"{f['minutes']} of {f['target']} minutes on this week's vacation days"
+                + (f": the {f['bonus']}-minute reward is yours. " if f["reached"] else
+                   f" (reach it for {f['bonus']} minutes of play after the vacation). ")
+                + "Nothing is required; every activity minute pays play time.")
     if v["remaining"] <= 0:
         return ("Activity: weekly goal reached", f"{v['total']} of {g['minutes']} minutes this week. Goed bezig!")
     rest = (f"Rest day taken ({DAY_NAMES[dt.date.fromisoformat(v['rest_day']).weekday()]})." if v["rest_taken"]

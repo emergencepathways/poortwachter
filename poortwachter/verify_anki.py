@@ -189,6 +189,45 @@ def finished_decks(day):
     return out
 
 
+def finished_decks_on(day):
+    """finished_decks() for a day that has passed (vacation mode: the computer may have been off). Worked out from the
+    review history once the phone has synced: each card's last review before the day ended says when it was due next
+    (`ivl` days, or seconds while learning). A deck counts when it had reviews that day and no reviewed card was left
+    due at its end. New cards (never reviewed), suspended and buried cards don't count, as for today."""
+    path = collection_path()
+    if not path:
+        return []
+    start = roster.day_start_ts(day)
+    end = start + 86400
+    with _Snapshot(path) as conn:
+        crt = conn.execute("SELECT crt FROM col").fetchone()[0]
+        end_n = int((end - 1 - crt) // 86400)
+        try:
+            names = {r["id"]: r["name"].replace("\x1f", "::") for r in conn.execute("SELECT id, name FROM decks")}
+        except sqlite3.OperationalError:
+            import json
+            names = {int(k): d["name"] for k, d in json.loads(conn.execute("SELECT decks FROM col").fetchone()[0]).items()}
+        reviewed, left = set(), set()
+        for r in conn.execute(
+                "SELECT c.did, r.id AS rid, r.ivl, r.type FROM revlog r "
+                "JOIN (SELECT cid, MAX(id) AS mid FROM revlog WHERE id < ? GROUP BY cid) m ON m.cid = r.cid AND m.mid = r.id "
+                "JOIN cards c ON c.id = r.cid WHERE c.queue >= 0", [int(end * 1000)]):
+            top = names.get(r["did"], "").split("::")[0]
+            if not top or r["type"] == 4:  # a manual reschedule says nothing about being due
+                continue
+            at = r["rid"] / 1000
+            if at >= start:
+                reviewed.add(top)
+            if r["ivl"] < 0:
+                due = at - r["ivl"] < end
+            else:
+                due = int((at - crt) // 86400) + r["ivl"] <= end_n
+            if due:
+                left.add(top)
+        # `left` also holds cards due from before that weren't touched that day, so those decks don't count
+        return sorted(t for t in reviewed if t not in left)
+
+
 def notes_with_words(words):
     """Which of these words (lower case) appear as a whole field of some note, ignoring HTML and case (for italki
     homework vocabulary: a word counts once it's on a card, whatever the deck)."""

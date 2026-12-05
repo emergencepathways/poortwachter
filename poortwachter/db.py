@@ -71,7 +71,8 @@ CREATE TABLE IF NOT EXISTS reserve_ledger (    -- the reserve of play time: ever
     day     TEXT NOT NULL,
     kind    TEXT NOT NULL,
     minutes INTEGER NOT NULL,
-    note    TEXT NOT NULL DEFAULT ''
+    note    TEXT NOT NULL DEFAULT '',
+    held    INTEGER NOT NULL DEFAULT 0     -- 1 = the vacation bank (vacation.py), released when the vacation is over
 );
 CREATE INDEX IF NOT EXISTS reserve_ledger_day ON reserve_ledger (day, kind);
 CREATE TABLE IF NOT EXISTS homework (          -- italki homework: a checklist due before the next lesson
@@ -557,6 +558,8 @@ def _migrate(conn):
     if "planned_min" not in _columns(conn, "rosters"):  # study minutes on the roster when the day began; a skip
         conn.execute("ALTER TABLE rosters ADD COLUMN planned_min INTEGER")
         conn.execute("ALTER TABLE rosters ADD COLUMN skipped_at REAL")
+    if "held" not in _columns(conn, "reserve_ledger"):  # 4.27: the vacation bank
+        conn.execute("ALTER TABLE reserve_ledger ADD COLUMN held INTEGER NOT NULL DEFAULT 0")
     _migrate_long_day(conn)
     _migrate_whole_minutes(conn)
     if "round" not in _columns(conn, "tasks"):  # play-time mode: 0 = the day's roster, 1+ = an extra round

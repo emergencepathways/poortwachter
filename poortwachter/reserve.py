@@ -23,6 +23,9 @@ Only the play minutes come back, never the doubling paid for a late extension. T
 
 Losing: a missed weekly fitness goal empties the reserve (fitness._penalty).
 
+Vacation days (vacation.py) earn into the vacation bank instead (rows with held = 1): no cap, study 1.5 × with no
+daily limits, released into the reserve once the vacation is over.
+
 Everything is a row in reserve_ledger, so the balance and the day's limits are always explainable.
 """
 
@@ -40,17 +43,33 @@ BANK_MIN = 90
 EXTEND_COST = 2      # reserve minutes per minute of play added after the hour has started
 UNUSED_FEE = 0.05    # taken from added time that's left over once play went past the hour itself
 
+# What vacation days earn into the vacation bank (vacation.py); spending, refunds and wipes stay in the reserve.
+HELD_KINDS = {"bw_cards", "bw_pages", "bw_diary", "anki_deck", "bonus_task", "over_plan", "activity", "banked",
+              "vacation_week"}
+
 LABELS = {
     "bw_cards": "90 Boekenwurm cards", "bw_pages": "Extra pages in Boekenwurm", "anki_deck": "Anki deck finished",
     "bonus_task": "Bonus task", "over_plan": "Planned over the day's gate", "activity": "Garmin activity", "banked": "Banked play round",
+    "bw_diary": "Boekenwurm diary (vacation)", "vacation_week": "Vacation week at the activity goal",
+    "vacation": "From the vacation bank", "released": "Into the reserve",
     "use": "Added to play time", "refund": "Unplayed time back", "rounding": "Rounded down to whole minutes", "wiped": "Weekly fitness goal missed",
 }
 
 
 def balance():
     """Whole minutes, always rounded down."""
-    r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger").fetchone()
+    r = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger WHERE held = 0").fetchone()
     return max(0, math.floor(float(r[0]) + 1e-9))
+
+
+def _vacation(day):
+    from . import vacation
+    return vacation.on(day)
+
+
+def _has_kind(note, kind):
+    return bool(db.connect().execute("SELECT 1 FROM reserve_ledger WHERE kind = ? AND note = ?",
+                                     (kind, note)).fetchone())
 
 
 def _earned_today(day, kind):
@@ -66,16 +85,17 @@ def _has(day, kind, note):
 
 def _add(day, kind, minutes, note=""):
     """Credit up to the cap (or debit when minutes < 0), in whole minutes: a credit is always rounded down (29.7 → 29),
-    a debit up. Returns the minutes actually booked."""
+    a debit up. On a vacation day earnings go to the vacation bank, without a cap. Returns the minutes booked."""
     m = float(minutes)
     minutes = math.floor(m + 1e-9) if m > 0 else -math.ceil(-m - 1e-9)
-    if minutes > 0:
+    held = 1 if minutes > 0 and kind in HELD_KINDS and _vacation(day) else 0
+    if minutes > 0 and not held:
         minutes = min(minutes, CAP - balance())
     if minutes == 0:
         return 0
-    db.connect().execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note) VALUES (?,?,?,?,?)",
-                         (time.time(), day, kind, minutes, note))
-    db.log("reserve", f"{day}: {kind} {minutes:+g} min {note}".rstrip())
+    db.connect().execute("INSERT INTO reserve_ledger (ts, day, kind, minutes, note, held) VALUES (?,?,?,?,?,?)",
+                         (time.time(), day, kind, minutes, note, held))
+    db.log("reserve", f"{day}: {kind} {minutes:+g} min {note}{' (vacation bank)' if held else ''}".rstrip())
     return minutes
 
 
@@ -91,7 +111,9 @@ def _top_up(day, kind, earned_total, note=""):
 
 
 def earn_boekenwurm(day, summary):
-    """summary: Boekenwurm's numbers for today (verify_boekenwurm.summary)."""
+    """summary: Boekenwurm's numbers for a day (verify_boekenwurm.summary, or .history for vacation days)."""
+    if _vacation(day):
+        return _earn_boekenwurm_vacation(day, summary)
     got = 0
     if int(summary.get("cards_reviewed") or 0) >= CARDS_TARGET and not _has(day, "bw_cards", "90"):
         got += _add(day, "bw_cards", CARDS_REWARD, "90")
@@ -102,6 +124,28 @@ def earn_boekenwurm(day, summary):
     return got
 
 
+def _earn_boekenwurm_vacation(day, summary):
+    """Vacation: 1.5 × and no limits. Every 90 cards, every page beyond the day's reading tasks, a diary entry."""
+    from . import vacation
+    f = vacation.STUDY_FACTOR
+    got = 0
+    sets = int(summary.get("cards_reviewed") or 0) // CARDS_TARGET
+    for i in range(1, sets + 1):
+        if not _has(day, "bw_cards", str(CARDS_TARGET * i)):
+            got += _add(day, "bw_cards", CARDS_REWARD * f, str(CARDS_TARGET * i))
+    pages = int(summary.get("pages_at_level") if summary.get("pages_at_level") is not None
+                else summary.get("pages") or 0)
+    got += _top_up(day, "bw_pages", max(0, pages - _pages_asked(day)) * PAGE_MIN * f)
+    if summary.get("diary_done") and not _has(day, "bw_diary", "diary"):
+        got += _add(day, "bw_diary", _diary_minutes() * BONUS_SHARE * f, "diary")
+    return got
+
+
+def _diary_minutes():
+    r = db.connect().execute("SELECT est_min FROM activities WHERE kind = 'bw_diary' ORDER BY id LIMIT 1").fetchone()
+    return int(r["est_min"]) if r else 15
+
+
 def _pages_asked(day):
     """Pages today's reading tasks ask for (the plan's and play rounds'): only pages beyond these earn."""
     return sum(int(t["params"].get("pages") or 0) for t in roster.tasks_for(day) if t["kind"] == "bw_reading")
@@ -109,6 +153,12 @@ def _pages_asked(day):
 
 def earn_anki(day, finished_decks):
     got = 0
+    if _vacation(day):  # 1.5 ×, every deck
+        from . import vacation
+        for deck in finished_decks:
+            if not _has(day, "anki_deck", deck):
+                got += _add(day, "anki_deck", DECK_MIN * vacation.STUDY_FACTOR, deck)
+        return got
     for deck in finished_decks:
         if len([1 for _ in db.connect().execute(
                 "SELECT 1 FROM reserve_ledger WHERE day = ? AND kind = 'anki_deck'", (day,))]) >= DECKS_MAX:
@@ -124,6 +174,9 @@ def earn_bonus_task(t):
         return 0
     if _has(t["day"], "bonus_task", str(t["id"])):
         return 0
+    if _vacation(t["day"]):  # 1.5 ×, no daily limit
+        from . import vacation
+        return _add(t["day"], "bonus_task", t["est_min"] * BONUS_SHARE * vacation.STUDY_FACTOR, str(t["id"]))
     room = BONUS_MAX - _earned_today(t["day"], "bonus_task")
     minutes = min(room, int(round(t["est_min"] * BONUS_SHARE)))
     return _add(t["day"], "bonus_task", minutes, str(t["id"])) if minutes > 0 else 0
@@ -140,12 +193,15 @@ def earn_activity(day):
     """Garmin rewards. Under the long-day rules the week's total is worked out again each time and only what's new
     is booked (on today), so a moved long day never pays twice; otherwise each day pays its own minutes."""
     from . import fitness
+    if _vacation(day):  # every minute at the normal ratio, no daily cap
+        r = fitness.rewards_setting(day)
+        return _top_up(day, "activity", fitness.day_minutes(day, "activities") * r["ratio"]) if r["on"] else 0
     total = fitness.week_reward(day)
     if total is None:
         return _top_up(day, "activity", fitness.reward_minutes(day))
     week = fitness.week_days(fitness.week_start(day))
     paid = db.connect().execute("SELECT COALESCE(SUM(minutes), 0) FROM reserve_ledger WHERE kind = 'activity' "
-                                "AND day >= ? AND day <= ?", (week[0], day)).fetchone()[0]
+                                "AND held = 0 AND day >= ? AND day <= ?", (week[0], day)).fetchone()[0]
     return _add(day, "activity", total - paid, "week") if total > paid else 0
 
 
@@ -169,9 +225,13 @@ def wipe(day, why):
 
 def check(day=None):
     """Look for new earnings (the watchdog calls this every few minutes). Each source fails on its own."""
-    from . import fitness, verify_anki, verify_boekenwurm
+    from . import fitness, vacation, verify_anki, verify_boekenwurm
     day = day or roster.today()
     refund_unplayed(day)
+    try:
+        vacation.catch_up(day)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         if verify_boekenwurm.connected():
             earn_boekenwurm(day, verify_boekenwurm.summary(day) if verify_boekenwurm._pair_token()
@@ -185,8 +245,11 @@ def check(day=None):
     try:
         if fitness.key_set():
             earn_activity(day)
+            if vacation.on(day):
+                vacation.earn_week_bonus(fitness.week_start(day), day)
     except Exception:  # noqa: BLE001
         pass
+    vacation.release(day)
 
 
 # ---------------------------------------------------------------- using
@@ -238,10 +301,11 @@ def refund_unplayed(today):
 def view(day=None):
     day = day or roster.today()
     rows = [dict(r) for r in db.connect().execute(
-        "SELECT ts, day, kind, minutes, note FROM reserve_ledger WHERE minutes != 0 ORDER BY id DESC LIMIT 30")]
+        "SELECT ts, day, kind, minutes, note, held FROM reserve_ledger WHERE minutes != 0 ORDER BY id DESC LIMIT 30")]
     for r in rows:
         r["label"] = LABELS.get(r["kind"], r["kind"])
-    return {"balance": balance(), "cap": CAP, "today": {
+    from . import vacation
+    return {"balance": balance(), "cap": CAP, "held": vacation.held(), "vacation": vacation.on(day), "today": {
         "bw_cards": _earned_today(day, "bw_cards"), "bw_pages": _earned_today(day, "bw_pages"),
         "anki_deck": _earned_today(day, "anki_deck"), "bonus_task": _earned_today(day, "bonus_task"),
         "activity": _earned_today(day, "activity"), "banked": banked_today(day)},

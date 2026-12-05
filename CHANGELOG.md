@@ -2,6 +2,29 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.27.0] - 2026-12-05
+
+### Added
+- Vacation mode (Settings → Vacation mode): plan days away from the computer, from tomorrow on, up to 60 days at a
+  time. Nothing is required on them and nothing carries over into or out of them; they pause the chain like a free
+  day, at no cost (no missed day, no PTO, no ramp change). No italki homework is asked on them: each day's share is
+  spread over the working days around the vacation. Exercise tasks aren't on their rosters.
+- Study done anyway counts 1.5 × with no daily limits: every 90 Boekenwurm cards 67 minutes, every page beyond the
+  day's reading 7.5 (no 30-minute limit), a Boekenwurm diary entry 11, every Anki deck finished 22 (no two-a-day
+  limit), bonus tasks 1.5 × half their time (no 60-minute limit). Garmin activity pays every minute at your ratio,
+  with no daily cap.
+- The weekly activity goal: the vacation days' share of the week (150 × days ÷ 7) is no longer owed, and activity on
+  those days pays play time instead of counting toward the rest. Reaching that share on the vacation days earns
+  3 hours for a whole week (its share for part of a week, e.g. 77 minutes for 3 days). Below it: no penalty. The
+  days outside the vacation still owe their share (86 of 150 with 3 vacation days).
+- Everything a vacation earns waits in the vacation bank (shown with the reserve) until it's over, then moves into
+  the reserve as far as its 6 hours allow; the rest follows as soon as there's room. Logging in on a vacation day:
+  today's study opens Steam as usual (its hour, rounds as normal), but only the reserve from before the vacation can
+  be added to play.
+- Days the computer stays off are counted afterwards: Boekenwurm's numbers from its history of the last 62 days
+  (needs Boekenwurm's migration 0017), Anki decks from its review history once your phone has synced, Garmin from
+  Garmin (the vacation's weeks are synced back once it's over). End a vacation early with "End today".
+
 ## [4.26.0] - 2026-12-04
 
 ### Changed
