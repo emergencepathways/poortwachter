@@ -85,11 +85,19 @@ def noodsleutel():
         return 0
     used = db.connect().execute(
         "SELECT COUNT(*) FROM unlocks WHERE day >= date('now', '-30 days')").fetchone()[0]
-    print(f"\nYou still have {st['total'] - st['done']} task(s) left (~{st['minutes_left']} min).")
+    complete = st["reason"] == "complete"  # roster done: what's shut is play time or the activity goal
+    if complete:
+        why = ("your hour of play is used up" if (st.get("play") or {}).get("phase") == "study"
+               else "of the weekly activity goal" if st.get("fitness") else "of play-time mode")
+        print(f"\nToday's roster is done; Steam is shut because {why}.")
+    else:
+        print(f"\nYou still have {st['total'] - st['done']} task(s) left (~{st['minutes_left']} min).")
     print(f"Emergency keys used in the last 30 days: {used}")
     from . import pto
     b = pto.balance()
-    if b >= 24:
+    if complete:
+        print("Your roster is done, so today still counts as complete: no free day is used.\n")
+    elif b >= 24:
         print(f"You have {b // 24} banked free day(s): this will use one, and your chain stays intact.\n")
     else:
         print(f"No banked free day ({b} h saved): today will count as missed and your hours reset.\n")
@@ -114,7 +122,7 @@ def noodsleutel():
         return 1
     reason = input("\n\nOne line for your log: why today? ").strip() or "(no reason given)"
     from . import pto
-    if pto.spend_for_emergency(day):
+    if not complete and pto.spend_for_emergency(day):
         db.log("emergency", f"{day}: {reason} (paid with a banked free day)")
         b = pto.balance()
         print(f"Steam is unlocked until 02:00. This used 1 banked free day, so your streak and "
@@ -123,6 +131,9 @@ def noodsleutel():
     db.connect().execute("INSERT OR REPLACE INTO unlocks (day, reason, ts) VALUES (?, ?, ?)",
                          (day, reason, time.time()))
     db.log("emergency", f"{day}: {reason}")
+    if complete:
+        print("Steam is unlocked until 02:00. Today stays a completed day.")
+        return 0
     print("Steam is unlocked until 02:00. You had no banked free day, so today counts as missed: "
           "the hours toward your next free day reset, and up to 2 unfinished tasks carry over.")
     return 0

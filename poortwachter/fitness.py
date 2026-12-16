@@ -455,7 +455,8 @@ def ledger(today=None):
     while w < this_week:
         g = goal_for(w)
         end_ts = roster.day_start_ts(_add(w, 7))
-        if g["on"] and not synced_after(week_days(w)[-1], end_ts):
+        # (a week wholly on vacation owes nothing: no need to check it)
+        if g["on"] and g["minutes"] > 0 and not synced_after(week_days(w)[-1], end_ts):
             unknown = w  # the week's last day must have been synced after the week ended, so late uploads are in
         acc = _account(w, owed, g)
         owed = acc["debt"]

@@ -2,6 +2,18 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.28.1] - 2026-12-16
+
+### Fixed
+- The emergency key did nothing once the day's roster was done in play-time mode: after the hour of play (and any
+  reserve) was used up, Steam stayed shut however often the key was used (13 December). The key now opens the rest
+  of the day in that case too, also past the weekly activity lock. On a completed day it costs nothing: no banked
+  free day is spent and the day stays complete, and the key says why Steam was shut.
+- A week wholly inside a vacation owes no activity minutes, but Steam still waited for Garmin to check it after
+  the vacation. Such a week is no longer checked.
+- Steam's menu icon said "0 study tasks to go" when something else kept Steam shut. It now says why: the hour of
+  play used up, the weekly activity goal, or an open exercise task.
+
 ## [4.28.0] - 2026-12-05
 
 ### Added

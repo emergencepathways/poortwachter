@@ -35,8 +35,20 @@ except OSError:
 if state.get("unlocked"):
     os.execvp(args[0], args)
 
-left = state["total"] - state["done"]
-notify("Steam is locked 🔒",
-       f"{left} study task{'s' if left != 1 else ''} to go (~{state['minutes_left']} min). "
-       "Eerst Nederlands, dan spelen!")
+# Say why: the same reasons the service gives (watchdog.notify).
+p = state.get("play") or {}
+ex = state.get("exercise") or {}
+if state.get("fitness"):
+    body = state["fitness"]["message"]
+elif p.get("phase") == "study" and p.get("round"):
+    left = p["total"] - p["done"]
+    body = (f"Your hour of play is used up. {left} task{'s' if left != 1 else ''} (~{p['minutes_left']} min) "
+            "earn the next hour. Eerst Nederlands, dan spelen!")
+elif state["total"] == state["done"] and ex.get("done", 0) < ex.get("total", 0):
+    body = "Your study is done; the exercise task (e.g. stretching) is still open."
+else:
+    left = state["total"] - state["done"]
+    body = (f"{left} study task{'s' if left != 1 else ''} to go (~{state['minutes_left']} min). "
+            "Eerst Nederlands, dan spelen!")
+notify("Steam is locked 🔒", body)
 subprocess.Popen(["sh", "-c", f"/usr/local/bin/poortwachter-window || xdg-open {URL}/"])
