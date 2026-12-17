@@ -2,6 +2,25 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.28.2] - 2026-12-17
+
+### Changed
+- Web UI: clean/minimal design pass. All Dutch UI chrome (nav labels, page headings, toast messages, lock
+  state messages, celebration text) replaced with English. The app's tag line changes from "Eerst
+  Nederlands, dan spelen" to "Study first, then play". Nav tabs "Beweging" and "Huiswerk" are now
+  "Exercise" and "Homework".
+- Design system: added `--teal`, `--teal-soft`, and `--amber` colour tokens; replaced all hardcoded
+  vacation-teal and amber values. Normalised non-standard font-weights (550→500, 650→600, 750→700).
+  Sharpened type scale (h1 1.75rem, h2 1.3rem, h3 1.1rem). Unified focus-visible ring across all
+  interactive elements. Progress bar locked state is now a single colour. Brand name is bolder and
+  slightly larger.
+- Task cards: category icon removed from the chip (the left border already shows it). "core",
+  "play round N", and "skipped" chips removed from the card meta row.
+- Reserve card: summary line shows only the amount and vacation-bank chip; the description and
+  extend-more link moved inside the details body.
+- Panel close button: fixed positioning (absolute, top-right corner instead of float/sticky).
+- Week strip: taller cells, slightly larger text. Lock-bar streak: tighter proportions.
+
 ## [4.28.1] - 2026-12-16
 
 ### Fixed
