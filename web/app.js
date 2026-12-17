@@ -105,7 +105,7 @@ function renderLock() {
   const reset = L.next_reset.split('T')[1];
   let icon, title, sub;
   const free = { install_day: ['🎁', 'Install day: Steam is open', `Poortwachter starts locking at ${reset} tonight. Have a look around, and plan the coming days in Plan.`],
-    free_day: ['🏖️', 'Free day: Steam is open', `Paid with 24 saved hours. Geniet ervan! Back to it after ${reset}.`],
+    free_day: ['🏖️', 'Free day: Steam is open', `Paid with 24 saved hours. Enjoy! Back to it after ${reset}.`],
     emergency_free_day: ['🔓', 'Emergency key: paid with a free day', `Your chain is safe. Back to it after ${reset}.`] }[L.reason];
   let extra = '';
   if (L.fitness) {
@@ -129,8 +129,8 @@ function renderLock() {
     icon = '🔓'; title = 'Steam unlocked with the emergency key';
     sub = `${L.done}/${L.total} done. Unfinished tasks carry over (max 2). Resets at ${reset}.`;
   } else if (L.unlocked) {
-    icon = '🎮'; title = 'Steam is unlocked. Goed gedaan!';
-    sub = `All ${L.total} tasks done. Veel plezier! Resets at ${reset}.`;
+    icon = '🎮'; title = 'Steam is unlocked. Well done!';
+    sub = `All ${L.total} tasks done. Have fun! Resets at ${reset}.`;
   } else if (L.study_done && L.exercise && L.exercise.done < L.exercise.total) {
     icon = '🏃'; title = 'Study done. Steam is locked until you\'ve moved';
     sub = `Exercise is its own lock: ${L.exercise.total - L.exercise.done} Garmin activit${L.exercise.total - L.exercise.done === 1 ? 'y' : 'ies'} to go. Sync your watch once you're done.`;
@@ -160,14 +160,14 @@ async function viewBeweging() {
   let acts = [];
   if (s.garmin_key_set) { try { acts = (await api('/api/fitness/activities')) || []; } catch { acts = []; } }
   $('#view').innerHTML = `
-    <div class="section-title"><h1>Beweging</h1><span class="muted">your activity, your fitness plan and the weather</span></div>
+    <div class="section-title"><h1>Exercise</h1><span class="muted">your activity, your fitness plan and the weather</span></div>
     ${!s.fitness_goal.set_up ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><button id="fit-go2">Set it up</button></div></div>` : ''}
     <div class="grid2">
       <div>
-        ${F ? activityCard(F) : '<div class="card"><h2>🏃 Beweging deze week</h2><p class="muted">Add your Garmin key (on the right) to see your week here.</p><div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div></div>'}
+        ${F ? activityCard(F) : '<div class="card"><h2>🏃 Exercise this week</h2><p class="muted">Add your Garmin key (on the right) to see your week here.</p><div id="wx" class="wx"><p class="hint">Looking at the weather…</p></div></div>'}
         <div class="card">
           <h2>Activities this week</h2>
-          ${acts.length ? `<table class="oef-table"><thead><tr><th>Day</th><th>Activity</th><th>Min</th><th>km</th></tr></thead><tbody>${acts.map((a) => `<tr><td>${esc(dayNl(a.day))} ${esc(a.start_local.slice(11, 16))}</td><td>${esc(a.type_key.replace(/_/g, ' '))}</td><td>${Math.round(a.minutes)}</td><td>${a.km ? a.km.toFixed(1) : ''}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${s.garmin_key_set ? 'Nothing recorded this week yet. Sync your watch in the Garmin Connect app; Poortwachter checks every 10 minutes.' : 'Connect Garmin to see your activities.'}</p>`}
+          ${acts.length ? `<table class="oef-table"><thead><tr><th>Day</th><th>Activity</th><th>Min</th><th>km</th></tr></thead><tbody>${acts.map((a) => `<tr><td>${esc(dayName(a.day))} ${esc(a.start_local.slice(11, 16))}</td><td>${esc(a.type_key.replace(/_/g, ' '))}</td><td>${Math.round(a.minutes)}</td><td>${a.km ? a.km.toFixed(1) : ''}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${s.garmin_key_set ? 'Nothing recorded this week yet. Sync your watch in the Garmin Connect app; Poortwachter checks every 10 minutes.' : 'Connect Garmin to see your activities.'}</p>`}
           ${s.garmin_key_set ? '<div class="row"><button class="ghost small" id="g-sync">Sync now</button></div>' : ''}
         </div>
       </div>
@@ -241,7 +241,7 @@ async function route() {
     toast(v === 'ok' ? 'Boekenwurm connected.' : v, v !== 'ok');
     history.replaceState(null, '', '#' + name);
   }
-  $('#view').innerHTML = '<div class="empty">Laden…</div>';
+  $('#view').innerHTML = '<div class="empty">Loading…</div>';
   try { await VIEWS[S.view](); }
   catch (e) { $('#view').innerHTML = `<div class="card err">${esc(e.message)}</div>`; }
 }
@@ -258,16 +258,13 @@ function taskCard(t, { planner = false } = {}) {
     else if (prog.message) progLine = prog.message;
   }
   const chips = [
-    `<span class="chip cat" style="${catVar(t.category)}">${CAT_ICON[t.category] || ''} ${esc(CAT_LABEL[t.category] || t.category)}</span>`,
+    `<span class="chip cat" style="${catVar(t.category)}">${esc(CAT_LABEL[t.category] || t.category)}</span>`,
     `<span class="chip">~${fmtMin(t.est_min)}</span>`,
   ];
   if (t.source === 'carry') chips.push('<span class="chip carry">carried over</span>');
   if (t.source === 'event') chips.push(`<span class="chip">📅 session${t.time ? ' ' + esc(t.time) : ''}</span>`);
-  if (t.source === 'core') chips.push('<span class="chip">core</span>');
   if (t.source === 'homework') chips.push('<span class="chip">📝 italki homework</span>');
-  if (t.status === 'skipped') chips.push('<span class="chip">skipped</span>');
-  else if (t.round) chips.push(`<span class="chip">play round ${t.round}</span>`);
-  else if (!t.counts) chips.push('<span class="chip bonus">bonus</span>');
+  if (!t.round && !t.counts && t.status !== 'skipped') chips.push('<span class="chip bonus">bonus</span>');
   if (t.blocked) chips.push('<span class="chip carry" title="' + esc(t.blocked) + '">⚠ not possible right now</span>');
   return `
     <button class="task ${t.status === 'done' ? 'done' : ''} ${t.status === 'skipped' ? 'skipped' : ''} ${mystery ? 'mystery' : ''}" style="${catVar(t.category)}" data-task="${t.id}" ${planner || t.status === 'skipped' ? 'disabled' : ''}>
@@ -295,9 +292,9 @@ async function viewToday() {
   const allDone = gating.length && !todo.length && moves.every((t) => t.status === 'done');
   $('#view').innerHTML = `
     <div class="section-title">
-      <h1>Vandaag, ${esc(dayNl(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
+      <h1>${esc(dayName(D.day))} <small class="muted" style="font-size:.9rem;font-weight:500">${esc(fmtDate(D.day))}</small></h1>
     </div>
-    ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welkom! Today is on the house.' : 'Vrije dag!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
+    ${['install_day', 'free_day', 'emergency_free_day'].includes(S.state.lock.reason) ? `<div class="card" style="text-align:center"><div class="celebrate">${S.state.lock.reason === 'install_day' ? '🎁' : '🏖️'}</div><h2>${S.state.lock.reason === 'install_day' ? 'Welcome! Today is on the house.' : 'Day off!'}</h2><p class="muted">${S.state.lock.reason === 'install_day' ? 'The lock starts at 02:00. Set things up now: Settings → Textbook → Library → Plan.' : 'Nothing is required today. Anything you do is a bonus.'}</p></div>` : ''}
     ${P.phase === 'play' && !P.asked && P.reserve >= P.extend_cost ? `<div class="card reserve-offer"><h2 style="margin:0 0 4px">⏳ Your ${P.earned > 3600 ? playLen(P.earned) + ' are' : 'hour is'} open. Add time from your reserve?</h2>
       <p class="muted">You have <b>${fmtMin(P.reserve)}</b> saved. ${P.extend_cost > 1 ? '<b>Play has started, so adding now costs double</b> (+15 min costs 30).' : 'Added now, it costs minute for minute; once you start playing, adding costs double.'} You play the ${P.earned > 3600 ? playLen(P.earned) : 'hour'} itself first. Added time you don't play comes back at 02:00: all of it if you played less than that, otherwise minus 5 %.</p>
       <div class="row">${[15, 30, 60].filter((m) => m * P.extend_cost <= P.reserve).map((m) => `<button data-extend="${m}">+${m} min${P.extend_cost > 1 ? ` (costs ${m * P.extend_cost})` : ''}</button>`).join('')}${Math.floor(P.reserve / P.extend_cost) >= 1 ? `<button data-extend="${Math.floor(P.reserve / P.extend_cost)}">All (+${fmtMin(Math.floor(P.reserve / P.extend_cost))})</button>` : ''}<button class="ghost" id="extend-no">Not now</button></div></div>` : ''}
@@ -305,12 +302,12 @@ async function viewToday() {
     ${reserveCard(P)}
     ${S.state.fitness_setup && !S.state.fitness_setup.set_up && !S.state.fitness_setup.dismissed ? `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">🏃 Set up your fitness plan</h2><p class="muted" style="margin:4px 0 0">Connect your Garmin watch, pick a weekly goal and your workout days, and get a daily suggestion from the weather and surf.</p></div><div class="row"><button id="fit-go">Set it up</button><button class="ghost small" id="fit-later">Not now</button></div></div></div>` : ''}
     ${S.state.fitness ? activityCard(S.state.fitness) : ''}
-    ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
+    ${allDone && P.phase === 'play' ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>All done!</h2><p class="muted">Play-time mode: Steam opens an hour at a time. When an hour is used up, a fresh round of 90 minutes appears below and earns the next one.</p></div>` : ''}
     ${Object.keys(rounds).sort((a, b) => b - a).map((r) => roundSection(+r, rounds[r], +r === editRound)).join('')}
-    ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>Alles af! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
+    ${allDone && !P.phase ? `<div class="card" style="text-align:center"><div class="celebrate">🎉</div><h2>All done! Steam is open.</h2><p class="muted">Add a bonus task below if you're on a roll. The coming days are in the Plan tab.</p></div>` : ''}
     ${homeworkLine(S.state.homework)}
     ${gateCard(P, gating)}
-    <div class="section-title"><h2>Study before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
+    <div class="section-title primary"><h2>Study before Steam opens</h2><span class="muted">${gating.length - todo.length}/${gating.length} done</span></div>
     ${gating.length ? `<div class="tasks">${gating.map((t) => taskCard(t)).join('')}</div>` : '<div class="empty">No study planned today.</div>'}
     ${skipped.length ? `<p class="hint" style="margin-top:10px">Skipped to open Steam sooner (they don't count and don't carry over):</p><div class="tasks">${skipped.map((t) => taskCard(t)).join('')}</div>` : ''}
     ${moves.length ? `<div class="section-title"><h2>🏃 Exercise: its own lock</h2><span class="muted">${moves.filter((t) => t.status === 'done').length}/${moves.length} done · not part of the study time</span></div>
@@ -380,7 +377,7 @@ function homeworkLine(H) {
   const open = H.homework.filter((h) => h.left > 0);
   const left = open.reduce((n, h) => n + h.left, 0);
   const next = open.map((h) => h.due).sort()[0];
-  return `<div class="card hwline row" style="justify-content:space-between"><span>📝 <b>italki huiswerk</b> · ${left ? `${left} item${left === 1 ? '' : 's'} left${next ? ` · next due ${esc(fmtDate(next))}` : ''}` : 'all done'}${H.suggestion ? ' · <b>something new in the doc</b>' : ''}</span><a href="#huiswerk">Huiswerk →</a></div>`;
+  return `<div class="card hwline row" style="justify-content:space-between"><span>📝 <b>italki homework</b> · ${left ? `${left} item${left === 1 ? '' : 's'} left${next ? ` · next due ${esc(fmtDate(next))}` : ''}` : 'all done'}${H.suggestion ? ' · <b>something new in the doc</b>' : ''}</span><a href="#huiswerk">Homework →</a></div>`;
 }
 
 const HW_STATE = { open: ['open', ''], waiting: ['starts tomorrow', ''], late: ['past due', 'err'], finished: ['finished', 'ok'], closed: ['closed', 'muted'] };
@@ -390,7 +387,7 @@ async function viewHuiswerk() {
   const card = homeworkCard(S.state.homework);
   const done = Hh.homework.filter((h) => ['finished', 'closed'].includes(h.state));
   $('#view').innerHTML = `
-    <div class="section-title"><h1>Huiswerk</h1><span class="muted">your italki homework: what's assigned, when it's due, your answers</span></div>
+    <div class="section-title"><h1>Homework</h1><span class="muted">your italki homework: what's assigned, when it's due, your answers</span></div>
     <div class="card ${Hh.all_done ? 'ok-card' : ''}">
       ${Hh.all_done ? `<h2 style="margin:0" lang="nl">✓ ${esc(Hh.message)}</h2><p class="muted" style="margin:4px 0 0">No exercises from a book are waiting. Homework from the doc's checklist is below.</p>`
         : `<h2 style="margin:0">Next up · ${Hh.queue} exercise${Hh.queue === 1 ? '' : 's'} left</h2>
@@ -542,8 +539,8 @@ function activityCard(F) {
   const V = F.vacation;
   const vline = V && g.on ? `<p class="vacline">🌴 <b>Vacation days this week: ${V.minutes} of ${V.target} minutes</b>${V.reached ? ` · reward earned: <b>${fmtMin(V.bonus)}</b> of play after the vacation` : ` · reach it for <b>${fmtMin(V.bonus)}</b> of play after the vacation`}. Nothing is required on those days, and every activity minute there pays play time (not the goal below).</p>` : '';
   let line;
-  if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Beweging → Garmin.</p>`;
-  else if (F.remaining <= 0) line = g.minutes === 0 ? '' : `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes${g.vacation_days ? ' (the days outside the vacation)' : ''}. Goed bezig!</p>`;
+  if (!g.on) line = `<p class="muted">${F.today} activity minutes today · last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day). Set a weekly goal in Exercise → Garmin.</p>`;
+  else if (F.remaining <= 0) line = g.minutes === 0 ? '' : `<p class="ok">✓ ${F.preview ? 'You\'d have made it: ' : 'Weekly goal reached: '}${F.total} of ${g.minutes} minutes${g.vacation_days ? ' (the days outside the vacation)' : ''}. Great work!</p>`;
   else line = `<p>${F.preview ? `<span class="chip">practice week</span> Your goal of ${g.minutes} min starts Monday. ` : ''}<b>${F.total} of ${g.minutes} minutes</b> this week${g.vacation_days ? ` <span class="muted">(the ${7 - g.vacation_days} day${7 - g.vacation_days === 1 ? '' : 's'} outside the vacation: ${g.minutes} of the ${g.full})</span>` : ''}. ${n ? `About <b>${F.need_per_day} min a day</b> for the ${n} workout day${n === 1 ? '' : 's'} left${F.today_done ? ' after today' : ''}.` : 'No workout days left in the plan.'} ${rest}${planned}</p>
     <p class="muted">At most ${g.daily_cap} minutes count per day${F.long_cap ? `, one long day up to ${F.long_cap}` : ''}, so the week takes at least ${g.days} workout days. Today counts ${F.today_counted}/${g.daily_cap}${F.today_done ? '; a second workout today simply lowers what the other days need' : ''}. Last 7 days: ${F.rolling_7d} min (≈ ${F.rolling_avg} a day; the goal needs ≈ ${Math.round(g.minutes / 7)}).</p>`;
   const warn = !F.reachable && g.on && F.remaining > 0 ? `<div class="card err" style="margin:8px 0 0">With at most ${g.daily_cap} minutes a day, ${g.minutes} is out of reach this week. Do what you can: the rest will be owed next week.</div>`
@@ -556,7 +553,7 @@ function activityCard(F) {
       ${ahead.map((d) => `<label class="inline ${!d.can_rest && !d.rest_planned ? 'muted' : ''}"><input type="checkbox" data-rest-day="${d.day}" data-rest="${d.rest_planned ? 0 : 1}" ${d.rest_planned ? 'checked' : ''} ${!d.can_rest && !d.rest_planned ? 'disabled title="The days left need every one of them for the goal"' : ''}> ${d.day === today ? 'Today' : dayName(d.day)}</label>`).join('')}
       <p class="hint">For planning only: nothing locks or unlocks. ${F.rest_taken ? '' : 'These come on top of your usual rest day. '}You can rest as long as the other days can still reach ${g.minutes} (at most ${g.daily_cap} a day).</p></div>` : '';
   return `<div class="card activity">
-    <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Beweging deze week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Beweging →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">🏃 Exercise this week</h2>${S.view !== 'beweging' ? '<a href="#beweging" class="muted">Exercise →</a>' : ''}${g.on ? `<span class="muted">${g.metric === 'intensity' ? 'intensity minutes' : 'activity minutes'}</span>` : ''}</div>
     ${g.on && g.minutes ? `<div class="bar" role="progressbar" aria-valuenow="${Math.min(100, Math.round(F.total / g.minutes * 100))}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.min(100, Math.round(F.total / g.minutes * 100))}%"></span></div>` : ''}
     ${longPicker(F)}
     <div class="fchart"><div class="fbars-wrap"><div class="fbars">${bars}</div>${plan && F.need_per_day ? '<p class="hint fleg"><i class="proj"></i> about what each day ahead needs</p>' : ''}</div>${planner}</div>${vline}${line}${warn}${owed}
@@ -613,7 +610,7 @@ async function loadWeather() {
   $('#wx').innerHTML = `<h3 style="margin:10px 0 4px">${b ? `Suggestion: ${esc(b.name)}${b.indoor ? '' : ` <span class="muted">${b.windows.map((x) => `${x.from}–${x.to}`).join(', ')}</span>`}` : 'No suggestion today'}</h3>
     <p class="muted" style="margin:0">${esc(w.place)}${w.day !== S.state.today.day ? ' (tomorrow)' : ''}: ${esc(b && !b.indoor ? b.why : w.now)}</p>
     ${others ? `<p class="hint" style="margin:4px 0 0">Also possible: ${others}</p>` : ''}
-    <p class="hint" style="margin:4px 0 0">Weather and waves: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Your preferences are in Beweging → Weather.</p>`;
+    <p class="hint" style="margin:4px 0 0">Weather and waves: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Your preferences are in Exercise → Weather.</p>`;
 }
 
 // -- the fitness plan: summary, and the walkthrough (first setup and any change later)
@@ -651,7 +648,7 @@ function fitnessSetup() {
        <label for="fs-days">Workout days a week</label><input type="number" id="fs-days" min="2" max="7" value="${g.days}" style="max-width:120px">
        <p class="hint" id="fs-cap">${capText(g.minutes, g.days, g.long_cap)}</p>
        <label for="fs-long">Long day: one day a week counts up to (0 = no long day)</label><input type="number" id="fs-long" min="0" max="600" step="5" value="${g.long_cap || 0}" style="max-width:120px">
-       <p class="hint">The long day is your longest workout of the week by itself; in Beweging you can pick another day or none. Minutes that don't count toward the goal (past a day's cap, or once the goal is reached) are the ones that earn play time.</p>
+       <p class="hint">The long day is your longest workout of the week by itself; in Exercise you can pick another day or none. Minutes that don't count toward the goal (past a day's cap, or once the goal is reached) are the ones that earn play time.</p>
        <label for="fs-metric">What counts</label><select id="fs-metric"><option value="activities" ${g.metric !== 'intensity' ? 'selected' : ''}>Minutes of recorded activities</option><option value="intensity" ${g.metric === 'intensity' ? 'selected' : ''}>Garmin's intensity minutes (vigorous counts double)</option></select>`,
       `<label class="inline"><input type="checkbox" id="fs-lock" ${g.lock ? 'checked' : ''}> A missed week locks Steam</label>
        <p>If a week ends under <b>${g.minutes} minutes</b>, it starts over: Steam stays locked, <b>whatever your study</b>, until you've done <b>${g.minutes} minutes over at least ${g.days} days</b> (at most ${cap} count a day${g.long_cap > cap ? `, one long day up to ${Math.min(g.long_cap, g.minutes - (g.days - 2) * cap - 1)}` : ''}). Those minutes don't count toward the new week.</p>
@@ -664,7 +661,7 @@ function fitnessSetup() {
       `<p>Each day you get a reminder with the minutes a day still needed (keeping one rest day) and a suggestion for what to do, from the weather and the surf at your spot.</p>
        <label for="fs-place">Spot</label><input type="text" id="fs-place" value="${esc(w.place)}" style="max-width:220px">
        <div class="row"><input type="number" id="fs-lat" step="0.0001" value="${w.lat}" style="max-width:130px" aria-label="Latitude"><input type="number" id="fs-lon" step="0.0001" value="${w.lon}" style="max-width:130px" aria-label="Longitude"></div>
-       <p class="hint">What weather suits each sport (wind directions, swell, water temperature…) is under Beweging → Weather.</p>
+       <p class="hint">What weather suits each sport (wind directions, swell, water temperature…) is under Exercise → Weather.</p>
        <p><b>The goal starts next Monday</b> (${esc(fmtDate(S.settings.fitness_goal.from))}); until then the reminder shows it as a practice week.</p>`,
     ][step];
     openPanel(`<p class="muted" style="margin:0">Fitness plan · step ${step + 1} of ${steps.length}: ${steps[step]}</p>
@@ -717,19 +714,20 @@ function vacationBanner(V) {
   if (!V) return '';
   const cur = V.vacations.find((v) => v.status === 'now');
   if (cur) {
-    return `<div class="card vacation"><h2 style="margin:0 0 4px">🌴 Vakantie <small class="muted" style="font-weight:500">until ${esc(fmtDate(cur.end))}</small></h2>
+    return `<div class="card vacation"><h2 style="margin:0 0 4px">🌴 Vacation <small class="muted" style="font-weight:500">until ${esc(fmtDate(cur.end))}</small></h2>
       <p style="margin:0">Nothing is required, and nothing carries over. Logged in anyway? Today's study still opens Steam as usual, but only the reserve from before the vacation (${fmtMin(V.reserve)}) can be added to play.</p>
       <p class="muted" style="margin:6px 0 0">Vacation bank: <b>${fmtMin(V.held)}</b>, released when the vacation is over. Extra study counts <b>1.5×</b> with no daily limits; every activity minute pays play time.</p></div>`;
   }
   const next = V.vacations.find((v) => v.status === 'ahead' && v.start === S.state.tomorrow.day);
-  return next ? `<div class="card vacation"><p style="margin:0">🌴 Your vacation starts tomorrow and runs until ${esc(fmtDate(next.end))}. Fijne vakantie!</p></div>` : '';
+  return next ? `<div class="card vacation"><p style="margin:0">🌴 Your vacation starts tomorrow and runs until ${esc(fmtDate(next.end))}. Have a great vacation!</p></div>` : '';
 }
 
 function reserveCard(P) {
   const V = S.state.vacation || {};
   const on = S.state.playtime_on || P.phase || S.state.reserve || V.held;
   if (!on) return '';
-  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b>${V.held ? ` <span class="chip">🌴 + ${fmtMin(V.held)} in the vacation bank</span>` : ''} <span class="muted">of 6 h · extra play time you've earned${P.phase === 'play' && P.asked && P.reserve >= P.extend_cost ? ` · <a href="#" id="extend-more">add some to this hour${P.extend_cost > 1 ? ' (costs double now)' : ''}</a>` : ''}</span></summary>
+  return `<details class="card reserve"><summary><b>⏳ Reserve: ${fmtMin(S.state.reserve || 0)}</b>${V.held ? ` <span class="chip">🌴 + ${fmtMin(V.held)} in the vacation bank</span>` : ''}</summary>
+    <p class="muted" style="margin:8px 0 4px">Extra play time you've earned.${P.phase === 'play' && P.asked && P.reserve >= P.extend_cost ? ` <a href="#" id="extend-more">Add some to this hour${P.extend_cost > 1 ? ' (costs double now)' : ''}</a>` : ''}</p>
     <div id="reserve-detail"><p class="hint">Loading…</p></div></details>`;
 }
 
@@ -754,7 +752,7 @@ async function wireReserve() {
       ${row('Boekenwurm: extra pages', t.bw_pages, L.bw_pages, '5 min a page beyond what today asks')}
       ${row('Anki: finished decks', t.anki_deck, L.anki_deck, '15 min a deck with nothing left to review, 2 a day')}
       ${row('Bonus tasks', t.bonus_task, L.bonus_task, 'half their time, after the day\'s study')}
-      ${row('Garmin activity', t.activity, '–', 'set in Beweging → fitness plan')}
+      ${row('Garmin activity', t.activity, '–', 'set in Exercise → fitness plan')}
       <tr><td>Banked round</td><td>${t.banked ? '<b>+90</b>' : '–'} / 90 min</td><td class="muted">once a day, in play-time mode</td></tr>
     </tbody></table>
     ${R.vacation ? '<p class="hint"><b>🌴 Vacation day:</b> today\'s earnings go to the vacation bank at 1.5× for study, with no daily limits (the limits above don\'t apply).</p>' : ''}
@@ -869,13 +867,13 @@ function panelCheck(t) {
     <div class="card"><p>${how}</p>
       <div id="check-msg" class="muted">${esc((t.progress || {}).message || 'Not checked yet.')}</div>
       <div class="row" style="margin-top:12px"><button id="check" class="big">Check now</button>
-      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}${t.kind === 'garmin' ? '<a class="btn ghost" href="#beweging" onclick="closePanel(true)">Beweging</a>' : ''}</div>
+      ${t.kind.startsWith('bw') ? '<a class="btn ghost" href="#settings" onclick="closePanel(true)">Boekenwurm settings</a>' : ''}${t.kind === 'garmin' ? '<a class="btn ghost" href="#beweging" onclick="closePanel(true)">Exercise</a>' : ''}</div>
       <p class="hint">Poortwachter also checks every few minutes in the background, so Steam opens on its own once you hit the target.</p>
     </div>`);
   const run = async (btn) => guard(async () => {
     const r = await post(`/api/tasks/${t.id}/check`);
     $('#check-msg').innerHTML = `<span class="${r.ok ? 'ok' : ''}">${r.ok ? '✓ ' : ''}${esc(r.message)}</span>`;
-    if (r.ok) { toast('Klaar! Task done.'); await loadState(); setTimeout(() => closePanel(), 900); }
+    if (r.ok) { toast('Done! Task done.'); await loadState(); setTimeout(() => closePanel(), 900); }
   }, btn);
   $('#check').onclick = (e) => run(e.target);
   run();
@@ -929,7 +927,7 @@ function panelWatch(t) {
   wireGrammar();
   $('#finish').onclick = (e) => guard(async () => {
     await post(`/api/tasks/${t.id}/finish_timer`, { note: $('#note').value });
-    toast('Goed gedaan!'); await loadState(); closePanel();
+    toast('Well done!'); await loadState(); closePanel();
   }, e.target);
   $('#manual').onclick = (e) => guard(async () => {
     if (!confirm('Use the ordinary timer for today\'s task? It counts while Poortwachter\'s panel is open, like the other timers.')) return;
@@ -1025,7 +1023,7 @@ function panelTimer(t) {
     if (shotMode === 'required' && !shot) throw new Error('Add a screenshot of your results first.');
     if (running) await stop();
     await post(`/api/tasks/${t.id}/finish_timer`, { note: $('#note') ? $('#note').value : '' });
-    toast('Goed gedaan!'); await loadState(); closePanel();
+    toast('Well done!'); await loadState(); closePanel();
   }, e.target);
   panelCleanup = () => {
     document.removeEventListener('paste', onPaste);
@@ -1046,7 +1044,7 @@ function wireGrammar() {
     out.innerHTML = '<p class="muted">Checking…</p>';
     let r;
     try { r = await post('/api/grammar', { text: ta.value }); } catch (e) { out.innerHTML = ''; throw e; }
-    if (!r.count) { out.innerHTML = '<p class="ok">✓ LanguageTool found nothing to fix. Goed zo!</p>'; return; }
+    if (!r.count) { out.innerHTML = '<p class="ok">✓ LanguageTool found nothing to fix. Good job!</p>'; return; }
     out.innerHTML = `<p><b>${r.count} hint${r.count === 1 ? '' : 's'}</b> (click a suggestion to use it)</p>` + r.matches.map((m, i) => `
       <div class="ghint"><div><span class="gbad" lang="nl">${esc(m.text)}</span> <small class="muted">${esc(m.category)}</small></div>
       <div>${esc(m.message)}</div>
@@ -1084,7 +1082,7 @@ async function panelNote(t) {
   $('#submit').onclick = (e) => guard(async () => {
     await post(`/api/tasks/${t.id}/note`, { text: ta.value });
     try { localStorage.removeItem(key); } catch { /* */ }
-    toast('Goed geschreven!'); await loadState(); closePanel();
+    toast('Well done!'); await loadState(); closePanel();
   }, e.target);
 }
 
@@ -1104,7 +1102,7 @@ function panelHonor(t) {
   $('#note').oninput = (e) => { $('#wc').textContent = `${wordCount(e.target.value)} / ${p.note_words || 0} words`; };
   $('#submit').onclick = (e) => guard(async () => {
     await post(`/api/tasks/${t.id}/honor`, { note: $('#note').value, link: $('#link') ? $('#link').value : '' });
-    toast('Lekker bezig!'); await loadState(); closePanel();
+    toast('Well done!'); await loadState(); closePanel();
   }, e.target);
 }
 
@@ -1290,7 +1288,7 @@ async function panelOefenen(t) {
         ${HW.message ? `<p class="ok" lang="nl"><b>${esc(HW.message)}</b>${HW.filled ? ' The minutes left are now reading and flashcards on today\'s list.' : ''}</p>` : ''}
         ${ch.map((x) => `<div class="row" style="justify-content:space-between"><span>${x.done ? '✓' : '○'} ${esc(x.title)}</span><button class="small ghost" data-hwgo="${esc(x.key)}">${x.done ? 'Do again' : 'Do this one'}</button></div>`).join('')}
         <p class="hint">Exercises come in order (the earliest due first) and aren't repeated; you can go back to a finished one. The teacher's copy keeps your first answers.</p>
-        <a class="btn ghost small" href="#huiswerk" onclick="closePanel(true)">Huiswerk tab →</a></div>`;
+        <a class="btn ghost small" href="#huiswerk" onclick="closePanel(true)">Homework tab →</a></div>`;
     }
     const h = hwRow();
     const list = h && h.unit_list ? h.unit_list.map((x) => x.manual
@@ -1346,7 +1344,7 @@ async function panelOefenen(t) {
   const banner = () => {
     const b = [];
     if (HW && HW.review) {
-      if (st.done && HW.all_done) b.push(`<div class="card ok-card"><b lang="nl">✓ ${esc(HW.message || 'Alles klaar!')}</b> Done in ${Math.round(secs / 60)} min.</div>`);
+      if (st.done && HW.all_done) b.push(`<div class="card ok-card"><b>✓ ${esc(HW.message || 'All done!')}</b> Done in ${Math.round(secs / 60)} min.</div>`);
       else if (st.done) b.push('<div class="card ok-card"><b>✓ Today\'s homework time is done.</b> Keep going if you like: the rest comes on the next days.</div>');
       else if (secs >= st.target && st.unit) b.push('<div class="card">⏱ Time\'s up: finish this exercise and the task counts.</div>');
     } else if (HW) {
@@ -1403,11 +1401,11 @@ async function panelOefenen(t) {
   };
 
   const explainHtml = (r) => (r && r.explain ? `<div class="hint" lang="nl" style="white-space:pre-line;margin-top:6px">${esc(r.explain)}</div>` : '');
-  const verdictHtml = (r) => (r ? `<hr><p class="muted small" style="margin:0">Vraag ${esc(r.n || '')}:</p>` + verdictLine(r) + explainHtml(r) : '');
+  const verdictHtml = (r) => (r ? `<hr><p class="muted small" style="margin:0">Question ${esc(r.n || '')}:</p>` + verdictLine(r) + explainHtml(r) : '');
   const verdictLine = (r) => {
     const v = r.verdict;
-    if (v === 'right') return '<p class="ok">✓ Goed!</p>';
-    if (v === 'accent') return `<p class="ok">✓ Goed: <span lang="nl">${esc(r.expected)}</span>. ${esc(r.hint || '')}</p>`;
+    if (v === 'right') return '<p class="ok">✓ Correct!</p>';
+    if (v === 'accent') return `<p class="ok">✓ Right: <span lang="nl">${esc(r.expected)}</span>. ${esc(r.hint || '')}</p>`;
     if (v === 'wrong') return `<p class="err">✗ The key says: <b lang="nl">${esc(r.expected)}</b>${r.hint ? ' · ' + esc(r.hint) : ''}</p>`;
     if (v === 'review') return `<p class="muted">Not an exact match with the key (<span lang="nl">${esc(r.expected)}</span>): checked at the end of the exercise.</p>`;
     return '<p class="muted">Saved: feedback at the end of the exercise.</p>';
@@ -1693,7 +1691,7 @@ async function viewPlan(selected) {
     <div class="section-title"><h1>Plan</h1><span class="muted">Today is fixed. Plan up to ${week.length} days ahead.</span></div>
     <div class="weekstrip">${week.map((w) => `
       <button class="wday ${w.day === day ? 'active' : ''} ${w.free ? 'free' : ''}" data-day="${w.day}">
-        <b>${esc(dayNl(w.day))}</b><small>${esc(w.day.slice(8))}-${esc(w.day.slice(5, 7))}</small>
+        <b>${esc(dayName(w.day))}</b><small>${esc(w.day.slice(8))}-${esc(w.day.slice(5, 7))}</small>
         <span>${w.free ? '🏖️ free' : `${w.planned_minutes}/${w.budget} min`}</span>
         ${w.sessions ? `<span class="dot">📅 ${w.sessions}</span>` : ''}
       </button>`).join('')}</div>
@@ -1726,7 +1724,7 @@ async function viewPlan(selected) {
           <h2>📅 Sessions</h2>
           <p class="muted">italki lessons, library group study, taalcafés. Their minutes count toward the day's budget. If a session fills the whole budget, only "${esc((S.activities.find((a) => a.id === S.state.event_minimum) || {}).name || 'the minimum task')}" is still required.</p>
           <div class="row">
-            <button class="small" data-quick="italki">+ italki lesson on ${esc(dayNl(day))}</button>
+            <button class="small" data-quick="italki">+ italki lesson on ${esc(dayName(day))}</button>
             <button class="small ghost" data-newsess="1">+ Other session…</button>
           </div>
           ${weekly.length ? `<h3 style="margin-top:14px">Every week</h3>${weekly.map((e) => `<div class="plan-row" style="--cat: var(--c-${e.category})"><div><div class="name">${esc(e.name)}</div>
@@ -2131,7 +2129,7 @@ async function viewTextbook() {
           <button id="up" style="margin-top:12px">Upload</button>
           <div id="up-msg" class="hint"></div>
         </div>
-        <div class="card"><h2>Recent grading</h2><div id="subs" class="muted">Laden…</div></div>
+        <div class="card"><h2>Recent grading</h2><div id="subs" class="muted">Loading…</div></div>
       </div>
     </div>`;
   if (active) oefenenCard();
@@ -2188,7 +2186,7 @@ async function viewHistory() {
     <div class="section-title"><h1>History</h1><span class="muted">Emergency keys used in the last 30 days: <b>${S.state.emergency_30d}</b></span></div>
     <div class="card"><h2>Last 3 weeks</h2>
       <div class="heat">${H.map((h) => `<div class="${h.free ? 'free' : h.complete ? 'full' : h.done ? 'part' : ''} ${h.emergency ? 'em' : ''}" title="${h.emergency ? 'emergency key used' : h.free === 'offline' ? 'computer off: paused' : h.free === 'vacation' ? 'vacation: paused' : h.free ? 'free day' : ''}">
-        <b>${h.free === 'offline' ? '⏸' : h.free ? '🏖️' : `${h.done}/${h.total}`}</b>${esc(dayNl(h.day).slice(0, 2))} ${esc(h.day.slice(5))}</div>`).join('')}</div>
+        <b>${h.free === 'offline' ? '⏸' : h.free ? '🏖️' : `${h.done}/${h.total}`}</b>${esc(dayName(h.day).slice(0, 2))} ${esc(h.day.slice(5))}</div>`).join('')}</div>
       <p class="hint">Green = all done · orange = partly · blue 🏖️ = free day · dashed red = emergency key.</p></div>
     <div class="grid2">
       <div class="card"><h2>🗣️ Recordings</h2>
@@ -2231,10 +2229,10 @@ function wireVacation(again) {
   $('#vac-add').onclick = (e) => guard(async () => {
     const start = $('#vac-start').value; const end = $('#vac-end-day').value;
     if (!confirm(`Vacation from ${fmtDate(start)} to ${fmtDate(end)}? Nothing is required on those days; what you earn waits in the vacation bank until it's over.`)) return;
-    await post('/api/vacation', { start, end }); toast('Vacation planned. Fijne vakantie!'); again();
+    await post('/api/vacation', { start, end }); toast('Vacation planned. Have a great vacation!'); again();
   }, e.target);
   $$('[data-vac-remove]').forEach((b) => { b.onclick = (e) => guard(async () => { if (!confirm('Remove this vacation? Those days go back to normal.')) return; await post('/api/vacation/remove', { start: b.dataset.vacRemove }); again(); }, e.target); });
-  if ($('#vac-end')) $('#vac-end').onclick = (e) => guard(async () => { if (!confirm('End the vacation today? Today stays a vacation day; from tomorrow the normal rules apply and the vacation bank moves into your reserve.')) return; await post('/api/vacation/end'); toast('Welkom terug!'); again(); }, e.target);
+  if ($('#vac-end')) $('#vac-end').onclick = (e) => guard(async () => { if (!confirm('End the vacation today? Today stays a vacation day; from tomorrow the normal rules apply and the vacation bank moves into your reserve.')) return; await post('/api/vacation/end'); toast('Welcome back!'); again(); }, e.target);
 }
 
 async function viewSettings() {
@@ -2279,7 +2277,7 @@ async function viewSettings() {
         </div>
         <div class="card">
           <h2>🏃 Garmin, fitness plan &amp; weather</h2>
-          <p class="muted">These are in their own tab now: <a href="#beweging">Beweging</a>.</p>
+          <p class="muted">These are in their own tab now: <a href="#beweging">Exercise</a>.</p>
         </div>
         <div class="card">
           <h2>Play-time mode <span class="chip">experimental</span></h2>
@@ -2374,7 +2372,7 @@ async function viewSettings() {
           <div id="cal-msg" class="hint"></div>
           <hr>
           <h3>Your study plan as a calendar</h3>
-          <div id="feed-out" class="muted">Laden…</div>
+          <div id="feed-out" class="muted">Loading…</div>
         </div>
         <div class="card">
           <h2>Daily limits &amp; planning</h2>
