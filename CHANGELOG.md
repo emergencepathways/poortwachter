@@ -2,6 +2,17 @@
 
 Releases are git tags (`v2.0.0`). `poortwachter-update` installs the newest one.
 
+## [4.28.3] - 2026-12-18
+
+### Changed
+- Web UI atmosphere: Multiplane Cel Animation Dawn. Warm pre-dawn palette in light mode
+  (background `#f4ede3`, surface `#fdfaf5`). Deep violet-indigo sky in dark mode (background
+  `#110e22`, surface `#1a1535`, indigo-tinted separators and violet-shifted shadows). Signature
+  move: the sticky header is the dawn horizon plane — a gradient from deep sky tone at the top
+  to the page surface below, with `backdrop-filter` blur so content layers through it as it
+  scrolls. Four new tokens per theme: `--dawn-sky`, `--dawn-horizon`, `--dawn-header-top`,
+  `--dawn-header-line`.
+
 ## [4.28.2] - 2026-12-17
 
 ### Changed
