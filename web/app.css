@@ -1,6 +1,6 @@
 :root {
-  --bg: #f6f3ee;
-  --surface: #ffffff;
+  --bg: #f4ede3;
+  --surface: #fdfaf5;
   --ink: #1d2433;
   --muted: #5c6578;
   --line: #e3ddd3;
@@ -15,6 +15,11 @@
   --teal: #2bb3a3;
   --teal-soft: rgba(43,179,163,.12);
   --amber: #e0a040;
+  /* Multiplane Cel Animation Dawn: warm pre-dawn sky tones */
+  --dawn-sky: #e8c49a;
+  --dawn-horizon: #d4835a;
+  --dawn-header-top: rgba(248,239,226,.94);
+  --dawn-header-line: #d4c0a0;
   --radius: 14px;
   --shadow: 0 1px 2px rgba(29, 36, 51, .06), 0 4px 14px rgba(29, 36, 51, .06);
   --c-flashcards: #6b4fbb;
@@ -33,24 +38,33 @@
 /* Dark: very dark, low glare (soft white text, dimmed accents). Settings → Appearance picks it; "system" follows the
    desktop. The server writes data-theme into the page, so there's no flash of light. */
 :root[data-theme="dark"] {
-    --bg: #0b0d12; --surface: #151922; --ink: #d7dce6; --muted: #8e97a8; --line: #252b37;
+    --bg: #110e22; --surface: #1a1535; --ink: #d7dce6; --muted: #9490a8; --line: #261e3f;
     --delft: #7f97d6; --delft-soft: #1a2236; --oranje: #d9894a; --oranje-soft: #2a1f15;
     --good: #4fb886; --good-soft: #13261d; --bad: #e57373; --bad-soft: #2c1718;
     --teal: #3ecfbe; --teal-soft: rgba(43,179,163,.15); --amber: #d4aa55;
-    --on-accent: #0b0d12; --paper-2: rgba(255, 255, 255, .05);
-    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .35);
+    --on-accent: #110e22; --paper-2: rgba(255, 255, 255, .05);
+    --shadow: 0 1px 3px rgba(8,6,18,.65), 0 6px 20px rgba(10,7,24,.45);
+    /* Multiplane Cel Animation Dawn: pre-dawn deep violet sky, warm horizon glow */
+    --dawn-sky: #100d20;
+    --dawn-horizon: #c87040;
+    --dawn-header-top: rgba(16,13,32,.94);
+    --dawn-header-line: #3a2838;
     --c-flashcards: #9a86d8; --c-reading: #57a3bd; --c-speaking: #d77468; --c-textbook: #7f97d6;
     --c-writing: #c39a5c; --c-listening: #5bb592; --c-exercise: #66a3d6; --c-other: #8e97a8; --c-mystery: #d9894a;
     color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-      --bg: #0b0d12; --surface: #151922; --ink: #d7dce6; --muted: #8e97a8; --line: #252b37;
+      --bg: #110e22; --surface: #1a1535; --ink: #d7dce6; --muted: #9490a8; --line: #261e3f;
       --delft: #7f97d6; --delft-soft: #1a2236; --oranje: #d9894a; --oranje-soft: #2a1f15;
       --good: #4fb886; --good-soft: #13261d; --bad: #e57373; --bad-soft: #2c1718;
       --teal: #3ecfbe; --teal-soft: rgba(43,179,163,.15); --amber: #d4aa55;
-      --on-accent: #0b0d12; --paper-2: rgba(255, 255, 255, .05);
-      --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 4px 14px rgba(0, 0, 0, .35);
+      --on-accent: #110e22; --paper-2: rgba(255, 255, 255, .05);
+      --shadow: 0 1px 3px rgba(8,6,18,.65), 0 6px 20px rgba(10,7,24,.45);
+      --dawn-sky: #100d20;
+      --dawn-horizon: #c87040;
+      --dawn-header-top: rgba(16,13,32,.94);
+      --dawn-header-line: #3a2838;
       --c-flashcards: #9a86d8; --c-reading: #57a3bd; --c-speaking: #d77468; --c-textbook: #7f97d6;
       --c-writing: #c39a5c; --c-listening: #5bb592; --c-exercise: #66a3d6; --c-other: #8e97a8; --c-mystery: #d9894a;
       color-scheme: dark;
@@ -79,9 +93,17 @@ small, .muted { color: var(--muted); }
 code { background: var(--delft-soft); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
 
 /* ---------- header */
+/* Multiplane Cel Animation Dawn — signature move: the header is the dawn horizon plane.
+   In dark mode: deep violet-indigo sky fades down to the content ground.
+   In light mode: warm pre-dawn peach glow at the top, brightening to the warm-white surface.
+   backdrop-filter layers the depth — content below reads through the near plane as it scrolls. */
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-  padding: 14px clamp(16px, 4vw, 40px); background: var(--surface); border-bottom: 1px solid var(--line);
+  padding: 14px clamp(16px, 4vw, 40px);
+  background: linear-gradient(180deg, var(--dawn-header-top) 0%, var(--surface) 100%);
+  border-bottom: 1px solid var(--dawn-header-line);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
   position: sticky; top: 0; z-index: 5;
 }
 .brand { display: flex; align-items: center; gap: 10px; }
